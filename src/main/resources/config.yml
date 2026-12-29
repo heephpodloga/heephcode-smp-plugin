@@ -1,0 +1,17 @@
+# Konfiguracja HeephCodeSMP v2.0.0
+# Czy gracze moga dowolnie zmieniac swoje moce w GUI /heephcode-smp (/moce)
+allow-power-switch: true
+
+# Czy wejscie do Netheru automatycznie odblokowuje Slot #2
+nether-unlocks-slot2: true
+
+# Domyslny tryb bindow dla nowych graczy:
+# f_2shift          -> Slot #1: samo F | Slot #2: Podwojny Shift (2x Shift)  [NAJLATWIEJSZY]
+# shift_ppm_2shift  -> Slot #1: Shift + PPM (w powietrze) | Slot #2: Podwojny Shift
+# f_shiftf          -> Slot #1: samo F | Slot #2: Shift + F
+# klasyczny         -> Slot #1: Shift + F | Slot #2: Shift + Q
+# komendy           -> Tylko komendy (/m1, /m2, /moc 1, /moc 2)
+default-bind-mode: f_2shift
+
+# Okno czasowe (w milisekundach) na wykrycie Podwojnego Shifta (2x Shift)
+double-shift-window-ms: 400

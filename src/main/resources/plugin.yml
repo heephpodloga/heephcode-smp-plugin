@@ -1,20 +1,31 @@
 name: HeephCodeSMP
-version: 1.0.0
+version: 2.0.0
 main: pl.heephcode.smp.HeephCodeSmpPlugin
 api-version: '1.21'
 author: heephcode.gg
-description: Osobny plugin na supermoce PvP (niezalezny od heephcode-paczka)
+description: Osobny plugin na 14 supermocy PvP/SMP z GUI, prostymi bindami i komendami
 commands:
-  moce:
-    description: Otwiera wybor mocy lub pokazuje aktualne sloty
-    usage: /moce
-  moc1:
+  heephcode-smp:
+    description: Otwiera glowne menu GUI supermocy lub uzywa mocy przez komende
+    aliases: [moce, moc, smp, supermoce]
+    usage: /heephcode-smp [1|2|bind|lista|<nazwa_mocy>]
+  m1:
     description: Uzywa supermocy ze slotu 1
-    usage: /moc1
-  moc2:
+    aliases: [moc1, uzyj1]
+    usage: /m1
+  m2:
     description: Uzywa supermocy ze slotu 2
-    usage: /moc2
+    aliases: [moc2, uzyj2]
+    usage: /m2
+  bind:
+    description: Otwiera GUI ustawien bindow lub zmienia tryb bindow
+    aliases: [bindy, mocbind]
+    usage: /bind [1-5]
   heephmoce:
     description: Komenda admina do zarzadzania mocami graczy
     permission: heephcode.smp.admin
-    usage: /heephmoce <reset|set|unlock|info> <gracz> [slot/ile] [moc]
+    usage: /heephmoce <reset|set|unlock|cooldown|info> <gracz> [slot/ile] [moc]
+permissions:
+  heephcode.smp.admin:
+    description: Pelny dostep do zarzadzania mocami graczy
+    default: op

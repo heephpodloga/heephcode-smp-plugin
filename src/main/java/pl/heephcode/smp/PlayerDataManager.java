@@ -1,10 +1,13 @@
 package pl.heephcode.smp;
 
+import org.bukkit.Location;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -16,7 +19,11 @@ public class PlayerDataManager {
 
     private final Map<UUID, long[]> cooldowns = new HashMap<>();
     private final Map<UUID, Long> fallImmunity = new HashMap<>();
-    private final Map<UUID, Integer> openGuiSlot = new HashMap<>();
+    private final Map<UUID, Long> meteorSlamUntil = new HashMap<>();
+    private final Map<UUID, Long> meteorLaunchedAt = new HashMap<>();
+    private final Map<UUID, Long> lastSneakTap = new HashMap<>();
+    private final Map<UUID, Long> lastInteractTrigger = new HashMap<>();
+    private final Map<UUID, Deque<Location>> locationHistory = new HashMap<>();
 
     public PlayerDataManager(HeephCodeSmpPlugin plugin) {
         this.plugin = plugin;
@@ -47,7 +54,7 @@ public class PlayerDataManager {
     }
 
     public int getUnlockedSlots(UUID uuid) {
-        return Math.max(1, config.getInt(uuid + ".unlocked", 1));
+        return Math.max(1, Math.min(2, config.getInt(uuid + ".unlocked", 1)));
     }
 
     public void setUnlockedSlots(UUID uuid, int slots) {
@@ -70,6 +77,35 @@ public class PlayerDataManager {
         return power == getPower(uuid, 1) || power == getPower(uuid, 2);
     }
 
+    public int findPowerSlot(UUID uuid, PowerType power) {
+        if (power == null) return -1;
+        if (power == getPower(uuid, 1)) return 1;
+        if (power == getPower(uuid, 2)) return 2;
+        return -1;
+    }
+
+    public BindMode getBindMode(UUID uuid) {
+        String saved = config.getString(uuid + ".bind_mode", "");
+        BindMode mode = BindMode.byIdOrNumber(saved);
+        if (mode != null) return mode;
+        BindMode def = BindMode.byIdOrNumber(plugin.getConfig().getString("default-bind-mode", "f_2shift"));
+        return def != null ? def : BindMode.F_DOUBLE_SHIFT;
+    }
+
+    public void setBindMode(UUID uuid, BindMode mode) {
+        config.set(uuid + ".bind_mode", mode.getId());
+        save();
+    }
+
+    public boolean isHudEnabled(UUID uuid) {
+        return config.getBoolean(uuid + ".hud", true);
+    }
+
+    public void setHudEnabled(UUID uuid, boolean enabled) {
+        config.set(uuid + ".hud", enabled);
+        save();
+    }
+
     public long getCooldownEnd(UUID uuid, int slot) {
         long[] arr = cooldowns.computeIfAbsent(uuid, k -> new long[]{0L, 0L});
         return arr[slot - 1];
@@ -89,12 +125,71 @@ public class PlayerDataManager {
         return until != null && System.currentTimeMillis() <= until;
     }
 
-    public void setOpenGuiSlot(UUID uuid, Integer slot) {
-        if (slot == null) openGuiSlot.remove(uuid);
-        else openGuiSlot.put(uuid, slot);
+    public void armMeteorSlam(UUID uuid, long now, long durationMs) {
+        meteorLaunchedAt.put(uuid, now);
+        meteorSlamUntil.put(uuid, now + durationMs);
     }
 
-    public Integer getOpenGuiSlot(UUID uuid) {
-        return openGuiSlot.get(uuid);
+    public boolean isMeteorSlamReady(UUID uuid, long now) {
+        Long until = meteorSlamUntil.get(uuid);
+        Long launched = meteorLaunchedAt.get(uuid);
+        if (until == null || launched == null) return false;
+        if (now > until) {
+            clearMeteorSlam(uuid);
+            return false;
+        }
+        return (now - launched) >= 350L;
+    }
+
+    public void clearMeteorSlam(UUID uuid) {
+        meteorSlamUntil.remove(uuid);
+        meteorLaunchedAt.remove(uuid);
+    }
+
+    public boolean registerSneakTap(UUID uuid, long now, long windowMs) {
+        Long prev = lastSneakTap.get(uuid);
+        if (prev != null && (now - prev) <= windowMs) {
+            lastSneakTap.remove(uuid);
+            return true;
+        }
+        lastSneakTap.put(uuid, now);
+        return false;
+    }
+
+    public boolean canTriggerInteract(UUID uuid, long now) {
+        Long prev = lastInteractTrigger.get(uuid);
+        if (prev != null && (now - prev) < 250L) {
+            return false;
+        }
+        lastInteractTrigger.put(uuid, now);
+        return true;
+    }
+
+    public void recordLocation(UUID uuid, Location loc) {
+        if (loc == null || loc.getWorld() == null) return;
+        Deque<Location> hist = locationHistory.computeIfAbsent(uuid, k -> new ArrayDeque<>());
+        if (!hist.isEmpty() && hist.peekLast().getWorld() != loc.getWorld()) {
+            hist.clear();
+        }
+        hist.addLast(loc.clone());
+        while (hist.size() > 5) {
+            hist.removeFirst();
+        }
+    }
+
+    public Location getRecallLocation(UUID uuid, Location current) {
+        Deque<Location> hist = locationHistory.get(uuid);
+        if (hist == null || hist.isEmpty() || current == null || current.getWorld() == null) return null;
+        Location oldest = hist.peekFirst();
+        if (oldest == null || oldest.getWorld() != current.getWorld()) return null;
+        return oldest.clone();
+    }
+
+    public void clearTransient(UUID uuid) {
+        lastSneakTap.remove(uuid);
+        lastInteractTrigger.remove(uuid);
+        meteorSlamUntil.remove(uuid);
+        meteorLaunchedAt.remove(uuid);
+        locationHistory.remove(uuid);
     }
 }

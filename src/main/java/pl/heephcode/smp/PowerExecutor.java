@@ -2,21 +2,46 @@ package pl.heephcode.smp;
 
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
+import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.Fireball;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 
+import java.util.List;
+
 public class PowerExecutor {
+    private static final List<PotionEffectType> NEGATIVE_EFFECTS = List.of(
+            PotionEffectType.POISON,
+            PotionEffectType.WITHER,
+            PotionEffectType.SLOWNESS,
+            PotionEffectType.WEAKNESS,
+            PotionEffectType.BLINDNESS,
+            PotionEffectType.DARKNESS,
+            PotionEffectType.NAUSEA,
+            PotionEffectType.HUNGER,
+            PotionEffectType.MINING_FATIGUE
+    );
+
     private final HeephCodeSmpPlugin plugin;
+    private final NamespacedKey fireballKey;
 
     public PowerExecutor(HeephCodeSmpPlugin plugin) {
         this.plugin = plugin;
+        this.fireballKey = new NamespacedKey(plugin, "smp_fireball");
+    }
+
+    public NamespacedKey getFireballKey() {
+        return fireballKey;
     }
 
     public void tryUse(Player player, int slot) {
@@ -24,13 +49,14 @@ public class PowerExecutor {
         int unlocked = data.getUnlockedSlots(player.getUniqueId());
 
         if (slot > unlocked) {
-            player.sendMessage("§7[§eHEEPHCODE§7] §fSlot #" + slot + " jest zablokowany! Odblokujesz go po wejsciu do Netheru.");
+            player.sendMessage("§7[§eHEEPHCODE§7] §fSlot #" + slot + " jest zablokowany! Odblokujesz go po wejściu do Netheru.");
+            player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.7f, 1.0f);
             return;
         }
 
         PowerType power = data.getPower(player.getUniqueId(), slot);
         if (power == null) {
-            plugin.openPowerGui(player, slot);
+            plugin.getGui().openSlotSelectGui(player, slot);
             return;
         }
 
@@ -38,15 +64,66 @@ public class PowerExecutor {
         long end = data.getCooldownEnd(player.getUniqueId(), slot);
         if (end > now) {
             double left = (end - now) / 1000.0;
-            player.sendActionBar(Component.text(String.format("§7[§e%s§7] §fOdnowienie: §c%.1fs", power.getDisplayName(), left)));
+            player.sendActionBar(Component.text(String.format("§7[%s%s§7] §fOdnowienie: §c%.1fs",
+                    power.getColor(), power.getDisplayName(), left)));
+            player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.5f, 0.7f);
             return;
         }
 
-        execute(player, power);
-        data.setCooldownEnd(player.getUniqueId(), slot, now + power.getCooldownMillis());
+        if (execute(player, power)) {
+            data.setCooldownEnd(player.getUniqueId(), slot, now + power.getCooldownMillis());
+        }
     }
 
-    private void execute(Player player, PowerType power) {
+    public void tryUseByPower(Player player, PowerType power) {
+        if (power == null) return;
+        int slot = plugin.getData().findPowerSlot(player.getUniqueId(), power);
+        if (slot == -1) {
+            player.sendMessage("§7[§eHEEPHCODE§7] §fNie masz przypisanej mocy " + power.getColor() + power.getDisplayName()
+                    + "§f! Ustaw ją w §e/heephcode-smp§f.");
+            return;
+        }
+        tryUse(player, slot);
+    }
+
+    public void triggerMeteorSlam(Player player) {
+        Location loc = player.getLocation();
+        plugin.getData().clearMeteorSlam(player.getUniqueId());
+        player.setFallDistance(0f);
+
+        player.getWorld().spawnParticle(Particle.EXPLOSION, loc.clone().add(0, 0.3, 0), 6, 1.6, 0.2, 1.6, 0.02);
+        player.getWorld().spawnParticle(Particle.FLAME, loc.clone().add(0, 0.3, 0), 40, 2.2, 0.3, 2.2, 0.08);
+        player.getWorld().playSound(loc, Sound.ITEM_MACE_SMASH_GROUND_HEAVY, 1.0f, 0.9f);
+        player.getWorld().playSound(loc, Sound.BLOCK_ANVIL_LAND, 0.7f, 0.7f);
+
+        for (Entity e : player.getNearbyEntities(5.0, 4.0, 5.0)) {
+            if (e instanceof LivingEntity target && !e.equals(player)) {
+                Vector push = safeDir(loc, target.getLocation());
+                target.setVelocity(push.multiply(1.15).setY(0.65));
+                target.damage(5.0, player);
+            }
+        }
+    }
+
+    public void handleFireballImpact(Fireball fb, Location hitLoc) {
+        Player shooter = (fb.getShooter() instanceof Player p) ? p : null;
+        Location center = hitLoc != null ? hitLoc : fb.getLocation();
+        center.getWorld().spawnParticle(Particle.EXPLOSION, center, 4, 0.8, 0.8, 0.8, 0.02);
+        center.getWorld().spawnParticle(Particle.FLAME, center, 35, 1.5, 1.0, 1.5, 0.1);
+        center.getWorld().playSound(center, Sound.ENTITY_GENERIC_EXPLODE, 0.85f, 1.15f);
+
+        for (Entity e : center.getWorld().getNearbyEntities(center, 3.8, 3.8, 3.8)) {
+            if (e instanceof LivingEntity target && (shooter == null || !target.equals(shooter))) {
+                target.setFireTicks(Math.max(target.getFireTicks(), 60));
+                Vector push = safeDir(center, target.getLocation());
+                target.setVelocity(push.multiply(0.85).setY(0.4));
+                if (shooter != null) target.damage(5.0, shooter);
+                else target.damage(5.0);
+            }
+        }
+    }
+
+    private boolean execute(Player player, PowerType power) {
         Location loc = player.getLocation();
 
         switch (power) {
@@ -84,7 +161,7 @@ public class PowerExecutor {
                 player.getWorld().playSound(loc, Sound.ENTITY_GENERIC_EXPLODE, 0.8f, 1.3f);
                 for (Entity e : player.getNearbyEntities(5.5, 5.5, 5.5)) {
                     if (e instanceof LivingEntity target && !e.equals(player)) {
-                        Vector push = target.getLocation().toVector().subtract(loc.toVector()).normalize();
+                        Vector push = safeDir(loc, target.getLocation());
                         target.setVelocity(push.multiply(1.35).setY(0.5));
                         target.damage(4.0, player);
                     }
@@ -114,6 +191,149 @@ public class PowerExecutor {
                 player.getWorld().spawnParticle(Particle.TOTEM_OF_UNDYING, loc.clone().add(0, 1, 0), 20, 0.5, 0.6, 0.5, 0.1);
                 player.getWorld().playSound(loc, Sound.ITEM_SHIELD_BLOCK, 1.0f, 1.1f);
             }
+            case LIGHTNING -> {
+                Location eye = player.getEyeLocation();
+                Vector dir = eye.getDirection().normalize();
+                RayTraceResult entityHit = player.getWorld().rayTraceEntities(
+                        eye, dir, 14.0, 1.2, e -> e instanceof LivingEntity && !e.equals(player));
+                Location strikeLoc;
+                if (entityHit != null && entityHit.getHitEntity() != null) {
+                    strikeLoc = entityHit.getHitEntity().getLocation();
+                } else {
+                    RayTraceResult blockHit = player.getWorld().rayTraceBlocks(eye, dir, 14.0);
+                    strikeLoc = (blockHit != null && blockHit.getHitPosition() != null)
+                            ? blockHit.getHitPosition().toLocation(player.getWorld())
+                            : eye.clone().add(dir.clone().multiply(10.0));
+                }
+
+                player.getWorld().strikeLightningEffect(strikeLoc);
+                player.getWorld().spawnParticle(Particle.ELECTRIC_SPARK, strikeLoc.clone().add(0, 1, 0), 35, 1.2, 1.2, 1.2, 0.15);
+                player.getWorld().playSound(strikeLoc, Sound.ENTITY_LIGHTNING_BOLT_THUNDER, 0.7f, 1.1f);
+
+                for (Entity e : strikeLoc.getWorld().getNearbyEntities(strikeLoc, 3.5, 3.5, 3.5)) {
+                    if (e instanceof LivingEntity target && !e.equals(player)) {
+                        target.damage(6.0, player);
+                        target.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, 40, 0));
+                        target.addPotionEffect(new PotionEffect(PotionEffectType.GLOWING, 80, 0));
+                    }
+                }
+            }
+            case FIREBALL -> {
+                Location eye = player.getEyeLocation();
+                Vector dir = eye.getDirection().normalize();
+                Fireball fb = player.getWorld().spawn(eye.clone().add(dir.clone().multiply(1.2)), Fireball.class, spawned -> {
+                    spawned.setShooter(player);
+                    spawned.setDirection(dir.clone().multiply(1.35));
+                    spawned.setVelocity(dir.clone().multiply(1.35));
+                    spawned.setYield(0f);
+                    spawned.setIsIncendiary(false);
+                    spawned.getPersistentDataContainer().set(fireballKey, PersistentDataType.BYTE, (byte) 1);
+                });
+                player.getWorld().spawnParticle(Particle.FLAME, fb.getLocation(), 16, 0.2, 0.2, 0.2, 0.05);
+                player.getWorld().playSound(loc, Sound.ENTITY_BLAZE_SHOOT, 1.0f, 1.0f);
+            }
+            case GRAVITY -> {
+                Location pullPoint = loc.clone().add(loc.getDirection().setY(0).normalize().multiply(2.0)).add(0, 0.5, 0);
+                player.getWorld().spawnParticle(Particle.REVERSE_PORTAL, pullPoint, 50, 2.2, 0.8, 2.2, 0.15);
+                player.getWorld().playSound(loc, Sound.BLOCK_BEACON_DEACTIVATE, 1.0f, 0.8f);
+                for (Entity e : player.getNearbyEntities(8.0, 6.0, 8.0)) {
+                    if (e instanceof LivingEntity target && !e.equals(player)) {
+                        Vector pull = safeDir(target.getLocation(), pullPoint);
+                        target.setVelocity(pull.multiply(1.15).setY(0.38));
+                        target.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 40, 1));
+                    }
+                }
+            }
+            case PHANTOM -> {
+                player.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY, 90, 0, false, false));
+                player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 90, 1));
+                player.getWorld().spawnParticle(Particle.LARGE_SMOKE, loc.clone().add(0, 1, 0), 35, 0.6, 0.8, 0.6, 0.04);
+                player.getWorld().playSound(loc, Sound.ENTITY_PHANTOM_FLAP, 1.0f, 1.2f);
+            }
+            case METEOR -> {
+                Vector horiz = loc.getDirection().setY(0);
+                if (horiz.lengthSquared() > 0.001) horiz.normalize().multiply(0.75);
+                player.setVelocity(new Vector(horiz.getX(), 1.32, horiz.getZ()));
+                player.setFallDistance(0f);
+                long now = System.currentTimeMillis();
+                plugin.getData().setFallImmunity(player.getUniqueId(), now + 6000L);
+                plugin.getData().armMeteorSlam(player.getUniqueId(), now, 5500L);
+                player.getWorld().spawnParticle(Particle.FLAME, loc.clone().add(0, 0.5, 0), 25, 0.4, 0.3, 0.4, 0.08);
+                player.getWorld().playSound(loc, Sound.ENTITY_FIREWORK_ROCKET_LAUNCH, 1.0f, 0.9f);
+            }
+            case VAMPIRE -> {
+                int hits = 0;
+                for (Entity e : player.getNearbyEntities(6.0, 5.0, 6.0)) {
+                    if (e instanceof LivingEntity target && !e.equals(player)) {
+                        target.damage(4.0, player);
+                        drawParticleLine(target.getLocation().add(0, 1, 0), loc.clone().add(0, 1, 0), Particle.CRIMSON_SPORE);
+                        hits++;
+                    }
+                }
+                if (hits > 0) {
+                    healPlayer(player, Math.min(8.0, hits * 3.0));
+                    player.getWorld().spawnParticle(Particle.HEART, loc.clone().add(0, 1.5, 0), 10, 0.5, 0.5, 0.5, 0.05);
+                } else {
+                    healPlayer(player, 2.0);
+                    player.getWorld().spawnParticle(Particle.CRIMSON_SPORE, loc.clone().add(0, 1, 0), 25, 1.2, 0.6, 1.2, 0.05);
+                }
+                player.getWorld().playSound(loc, Sound.ENTITY_WITHER_HURT, 0.7f, 1.4f);
+            }
+            case VENOM -> {
+                for (PotionEffectType neg : NEGATIVE_EFFECTS) {
+                    player.removePotionEffect(neg);
+                }
+                player.getWorld().spawnParticle(Particle.WITCH, loc.clone().add(0, 1, 0), 50, 2.4, 0.7, 2.4, 0.08);
+                player.getWorld().playSound(loc, Sound.ENTITY_WITCH_DRINK, 1.0f, 0.9f);
+                for (Entity e : player.getNearbyEntities(6.0, 5.0, 6.0)) {
+                    if (e instanceof LivingEntity target && !e.equals(player)) {
+                        target.addPotionEffect(new PotionEffect(PotionEffectType.POISON, 100, 1));
+                        target.addPotionEffect(new PotionEffect(PotionEffectType.NAUSEA, 80, 0));
+                    }
+                }
+            }
+            case TIME_RECALL -> {
+                Location prev = plugin.getData().getRecallLocation(player.getUniqueId(), loc);
+                if (prev == null) {
+                    player.sendActionBar(Component.text("§7[§bCofnięcie Czasu§7] §cBrak zapisanej pozycji sprzed chwili!"));
+                    return false;
+                }
+                player.getWorld().spawnParticle(Particle.ENCHANT, loc.clone().add(0, 1, 0), 35, 0.6, 0.8, 0.6, 0.2);
+                player.teleport(prev);
+                player.setFallDistance(0f);
+                player.setFireTicks(0);
+                healPlayer(player, 4.0);
+                player.getWorld().spawnParticle(Particle.PORTAL, prev.clone().add(0, 1, 0), 35, 0.6, 0.8, 0.6, 0.12);
+                player.getWorld().playSound(prev, Sound.BLOCK_BEACON_ACTIVATE, 0.9f, 1.6f);
+            }
+        }
+        return true;
+    }
+
+    private Vector safeDir(Location from, Location to) {
+        Vector diff = to.toVector().subtract(from.toVector());
+        if (diff.lengthSquared() < 1.0e-4) {
+            return new Vector(0.0, 0.2, 0.5).normalize();
+        }
+        return diff.normalize();
+    }
+
+    private void healPlayer(Player p, double amount) {
+        AttributeInstance attr = p.getAttribute(Attribute.MAX_HEALTH);
+        double max = attr != null ? attr.getValue() : 20.0;
+        p.setHealth(Math.min(max, p.getHealth() + amount));
+    }
+
+    private void drawParticleLine(Location from, Location to, Particle particle) {
+        Vector delta = to.toVector().subtract(from.toVector());
+        double len = delta.length();
+        if (len < 0.1) return;
+        int steps = Math.min(20, (int) (len * 3));
+        Vector step = delta.multiply(1.0 / Math.max(1, steps));
+        Location cur = from.clone();
+        for (int i = 0; i <= steps; i++) {
+            cur.getWorld().spawnParticle(particle, cur, 2, 0.05, 0.05, 0.05, 0.0);
+            cur.add(step);
         }
     }
 }
