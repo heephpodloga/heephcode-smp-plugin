@@ -1,6 +1,7 @@
 package pl.heephcode.smp;
 
 import org.bukkit.Location;
+import org.bukkit.block.Block;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 
@@ -9,7 +10,9 @@ import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 public class PlayerDataManager {
@@ -19,11 +22,16 @@ public class PlayerDataManager {
 
     private final Map<UUID, long[]> cooldowns = new HashMap<>();
     private final Map<UUID, Long> fallImmunity = new HashMap<>();
+    private final Map<UUID, Long> reflectUntil = new HashMap<>();
+    private final Set<UUID> reflectingNow = new HashSet<>();
     private final Map<UUID, Long> meteorSlamUntil = new HashMap<>();
     private final Map<UUID, Long> meteorLaunchedAt = new HashMap<>();
     private final Map<UUID, Long> lastSneakTap = new HashMap<>();
     private final Map<UUID, Long> lastInteractTrigger = new HashMap<>();
+    private final Map<UUID, Long> lastElytraGlide = new HashMap<>();
     private final Map<UUID, Deque<Location>> locationHistory = new HashMap<>();
+    private final Set<UUID> opNoCooldown = new HashSet<>();
+    private final Set<Block> tempWallBlocks = new HashSet<>();
 
     public PlayerDataManager(HeephCodeSmpPlugin plugin) {
         this.plugin = plugin;
@@ -53,15 +61,6 @@ public class PlayerDataManager {
         }
     }
 
-    public int getUnlockedSlots(UUID uuid) {
-        return Math.max(1, Math.min(2, config.getInt(uuid + ".unlocked", 1)));
-    }
-
-    public void setUnlockedSlots(UUID uuid, int slots) {
-        config.set(uuid + ".unlocked", Math.max(1, Math.min(2, slots)));
-        save();
-    }
-
     public PowerType getPower(UUID uuid, int slot) {
         String id = config.getString(uuid + ".slot" + slot, "");
         return PowerType.byId(id);
@@ -70,11 +69,6 @@ public class PlayerDataManager {
     public void setPower(UUID uuid, int slot, PowerType power) {
         config.set(uuid + ".slot" + slot, power == null ? "" : power.getId());
         save();
-    }
-
-    public boolean hasPower(UUID uuid, PowerType power) {
-        if (power == null) return false;
-        return power == getPower(uuid, 1) || power == getPower(uuid, 2);
     }
 
     public int findPowerSlot(UUID uuid, PowerType power) {
@@ -106,6 +100,21 @@ public class PlayerDataManager {
         save();
     }
 
+    public boolean isOpNoCooldown(UUID uuid) {
+        return opNoCooldown.contains(uuid);
+    }
+
+    public boolean toggleOpNoCooldown(UUID uuid) {
+        if (opNoCooldown.contains(uuid)) {
+            opNoCooldown.remove(uuid);
+            return false;
+        }
+        opNoCooldown.add(uuid);
+        setCooldownEnd(uuid, 1, 0L);
+        setCooldownEnd(uuid, 2, 0L);
+        return true;
+    }
+
     public long getCooldownEnd(UUID uuid, int slot) {
         long[] arr = cooldowns.computeIfAbsent(uuid, k -> new long[]{0L, 0L});
         return arr[slot - 1];
@@ -116,6 +125,10 @@ public class PlayerDataManager {
         arr[slot - 1] = endMillis;
     }
 
+    public void resetAllCooldowns() {
+        cooldowns.clear();
+    }
+
     public void setFallImmunity(UUID uuid, long untilMillis) {
         fallImmunity.put(uuid, untilMillis);
     }
@@ -123,6 +136,32 @@ public class PlayerDataManager {
     public boolean hasFallImmunity(UUID uuid) {
         Long until = fallImmunity.get(uuid);
         return until != null && System.currentTimeMillis() <= until;
+    }
+
+    public void setReflectUntil(UUID uuid, long untilMillis) {
+        reflectUntil.put(uuid, untilMillis);
+    }
+
+    public boolean isReflecting(UUID uuid) {
+        Long until = reflectUntil.get(uuid);
+        return until != null && System.currentTimeMillis() <= until;
+    }
+
+    public boolean startReflectPass(UUID uuid) {
+        return reflectingNow.add(uuid);
+    }
+
+    public void endReflectPass(UUID uuid) {
+        reflectingNow.remove(uuid);
+    }
+
+    public void markElytraGlide(UUID uuid, long now) {
+        lastElytraGlide.put(uuid, now);
+    }
+
+    public boolean wasGlidingRecently(UUID uuid, long now, long graceMs) {
+        Long last = lastElytraGlide.get(uuid);
+        return last != null && (now - last) <= graceMs;
     }
 
     public void armMeteorSlam(UUID uuid, long now, long durationMs) {
@@ -185,11 +224,18 @@ public class PlayerDataManager {
         return oldest.clone();
     }
 
+    public Set<Block> getTempWallBlocks() {
+        return tempWallBlocks;
+    }
+
     public void clearTransient(UUID uuid) {
         lastSneakTap.remove(uuid);
         lastInteractTrigger.remove(uuid);
         meteorSlamUntil.remove(uuid);
         meteorLaunchedAt.remove(uuid);
+        reflectUntil.remove(uuid);
+        reflectingNow.remove(uuid);
+        lastElytraGlide.remove(uuid);
         locationHistory.remove(uuid);
     }
 }

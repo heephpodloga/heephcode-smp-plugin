@@ -11,9 +11,13 @@ import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.SkullMeta;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 public class SmpGuiManager {
@@ -23,34 +27,32 @@ public class SmpGuiManager {
         CATALOG,
         SELECT_SLOT_1,
         SELECT_SLOT_2,
-        BINDS
+        BINDS,
+        OP_PANEL,
+        OP_PLAYERS
     }
 
     public static class SmpHolder implements InventoryHolder {
         private final MenuType type;
+        private final Map<Integer, UUID> playerSlots = new HashMap<>();
         private Inventory inventory;
 
         public SmpHolder(MenuType type) {
             this.type = type;
         }
 
-        public MenuType getType() {
-            return type;
-        }
-
-        void setInventory(Inventory inventory) {
-            this.inventory = inventory;
-        }
+        public MenuType getType() { return type; }
+        public Map<Integer, UUID> getPlayerSlots() { return playerSlots; }
+        void setInventory(Inventory inventory) { this.inventory = inventory; }
 
         @Override
-        public Inventory getInventory() {
-            return inventory;
-        }
+        public Inventory getInventory() { return inventory; }
     }
 
     private static final int[] POWER_SLOTS = {
             10, 11, 12, 13, 14, 15, 16,
-            19, 20, 21, 22, 23, 24, 25
+            19, 20, 21, 22, 23, 24, 25,
+            28, 29, 30, 31, 32, 33, 34
     };
 
     private static final int[] BIND_SLOTS = {10, 11, 12, 14, 16};
@@ -64,119 +66,93 @@ public class SmpGuiManager {
     // ==================== MENU GLOWNE (/heephcode-smp, /moce) ====================
     public void openMainMenu(Player p) {
         SmpHolder holder = new SmpHolder(MenuType.MAIN);
-        Inventory inv = Bukkit.createInventory(holder, 45, Component.text("§e§lHEEPHCODE SMP §8▸ §fPanel Mocy"));
+        Inventory inv = Bukkit.createInventory(holder, 45, Text.cc("&#FFD32A&l✦ HEEPHCODE SMP &8▸ &fMoce"));
         holder.setInventory(inv);
 
         fillBorder(inv, 45);
 
         PlayerDataManager data = plugin.getData();
         UUID u = p.getUniqueId();
-        int unlocked = data.getUnlockedSlots(u);
         BindMode bind = data.getBindMode(u);
         boolean canSwitch = plugin.isSwitchAllowed();
 
-        // Slot 11: Twoja Moc #1
-        PowerType p1 = data.getPower(u, 1);
-        if (p1 == null) {
-            inv.setItem(11, makeItem(Material.LIME_DYE, "§a§lSlot #1 §8▸ §fWybierz Moc!", true,
-                    "§7Nie masz jeszcze wybranej mocy #1.",
-                    "§7Bind: §e" + bind.getSlot1Short() + " §8/ §e/m1",
-                    "",
-                    "§e▸ Kliknij, aby wybrać moc z 14 dostępnych!"));
-        } else {
-            List<String> lore = new ArrayList<>();
-            lore.add("§7Kategoria: " + p1.getColor() + p1.getCategory());
-            lore.add("§7Opis: §f" + p1.getDescription());
-            lore.add("§7Cooldown: §e" + p1.getCooldownSeconds() + "s");
-            lore.add("§7Bind: §e" + bind.getSlot1Short() + " §8| §7Komenda: §e/m1 §8lub §e/moc " + p1.getId());
-            lore.add("");
-            lore.add("§a▸ LPM: §fUżyj tej mocy teraz");
-            if (canSwitch) lore.add("§e▸ PPM: §fZmień moc na inną");
-            else lore.add("§8▸ Zmiana mocy zablokowana w configu");
-            inv.setItem(11, makeItem(p1.getIcon(), "§e§lSlot #1 §8▸ " + p1.getColor() + "§l" + p1.getDisplayName(), true, lore));
-        }
+        // Slot 11: Moc #1
+        inv.setItem(11, buildSlotButton(data.getPower(u, 1), 1, bind, canSwitch));
 
-        // Slot 13: Katalog wszystkich 14 mocy
-        inv.setItem(13, makeItem(Material.ENCHANTED_BOOK, "§6§lKsięga Wszystkich Mocy §8(14)", true,
-                "§7Przeglądaj wszystkie §e14 supermocy§7!",
-                "§7Znajdziesz tu moce z kategorii:",
-                "§b• Mobilność §8| §6Ofensywa §8| §3Kontrola",
-                "§c• Wzmocnienie §8| §eObrona §8| §dSpecjalne",
+        // Slot 13: Wszystkie Moce (21)
+        inv.setItem(13, makeItem(Material.ENCHANTED_BOOK, "&#FFD32A&l✦ Wszystkie Moce &8(21)", true,
+                "&7Wybierz dowolne 2 moce z &e21 dostępnych&7.",
                 "",
-                "§e▸ Kliknij, aby otworzyć katalog mocy!"));
+                "&e▸ Kliknij, aby otworzyć listę"));
 
-        // Slot 15: Twoja Moc #2
-        PowerType p2 = data.getPower(u, 2);
-        if (unlocked < 2) {
-            inv.setItem(15, makeItem(Material.BARRIER, "§c§lSlot #2 §8▸ §7Zablokowany", false,
-                    "§7Wejdź do §cNetheru§7, aby odblokować",
-                    "§7drugi slot na supermoc!",
-                    "§7Bind po odblokowaniu: §e" + bind.getSlot2Short() + " §8/ §e/m2"));
-        } else if (p2 == null) {
-            inv.setItem(15, makeItem(Material.LIME_DYE, "§a§lSlot #2 §8▸ §fWybierz Moc!", true,
-                    "§7Slot #2 jest już odblokowany!",
-                    "§7Bind: §e" + bind.getSlot2Short() + " §8/ §e/m2",
-                    "",
-                    "§e▸ Kliknij, aby wybrać drugą moc!"));
-        } else {
-            List<String> lore = new ArrayList<>();
-            lore.add("§7Kategoria: " + p2.getColor() + p2.getCategory());
-            lore.add("§7Opis: §f" + p2.getDescription());
-            lore.add("§7Cooldown: §e" + p2.getCooldownSeconds() + "s");
-            lore.add("§7Bind: §e" + bind.getSlot2Short() + " §8| §7Komenda: §e/m2 §8lub §e/moc " + p2.getId());
-            lore.add("");
-            lore.add("§a▸ LPM: §fUżyj tej mocy teraz");
-            if (canSwitch) lore.add("§e▸ PPM: §fZmień moc na inną");
-            else lore.add("§8▸ Zmiana mocy zablokowana w configu");
-            inv.setItem(15, makeItem(p2.getIcon(), "§e§lSlot #2 §8▸ " + p2.getColor() + "§l" + p2.getDisplayName(), true, lore));
-        }
+        // Slot 15: Moc #2
+        inv.setItem(15, buildSlotButton(data.getPower(u, 2), 2, bind, canSwitch));
 
-        // Slot 29: Ustawienia bindow
-        inv.setItem(29, makeItem(bind.getIcon(), "§e§lUstawienia Bindów §8(/bind)", false,
-                "§7Aktualny układ: §a" + bind.getDisplayName(),
-                "§7Slot #1: §e" + bind.getSlot1Short() + " §8| §7Slot #2: §e" + bind.getSlot2Short(),
-                "§8" + bind.getNote(),
+        // Slot 29: Bindy
+        inv.setItem(29, makeItem(bind.getIcon(), "&#7DF9FF&l⌨ Bindy &8(/bind)", false,
+                "&7Układ: &f" + bind.getDisplayName(),
+                "&7Slot #1: &e" + bind.getSlot1Short() + " &8• &7Slot #2: &e" + bind.getSlot2Short(),
                 "",
-                "§e▸ Kliknij, aby wybrać łatwiejsze bindy!"));
+                "&e▸ Kliknij, aby zmienić"));
 
-        // Slot 31: Przelacznik HUD
+        // Slot 31: HUD
         boolean hud = data.isHudEnabled(u);
         inv.setItem(31, makeItem(hud ? Material.LIME_CONCRETE : Material.RED_CONCRETE,
-                "§f§lHUD nad paskiem: " + (hud ? "§aWŁĄCZONY" : "§cWYŁĄCZONY"), false,
-                "§7Pokazuje Twoje moce, bindy oraz",
-                "§7czas odnowienia (cooldown) na ActionBarze.",
+                "&f&lHUD: " + (hud ? "&aWŁĄCZONY" : "&cWYŁĄCZONY"), false,
+                "&7Pokazuje moc i czas odnowienia.",
                 "",
-                "§e▸ Kliknij, aby przełączyć HUD"));
+                "&e▸ Kliknij, aby przełączyć"));
 
-        // Slot 33: Pomoc / Komendy
-        inv.setItem(33, makeItem(Material.PAPER, "§b§lKomendy i Sterowanie", false,
-                "§e/heephcode-smp §7(lub §e/moce§7, §e/smp§7) §8- To menu",
-                "§e/m1 §7(lub §e/moc 1§7) §8- Użyj mocy ze Slotu #1",
-                "§e/m2 §7(lub §e/moc 2§7) §8- Użyj mocy ze Slotu #2",
-                "§e/moc <nazwa> §8- Użyj posiadanej mocy po nazwie",
-                "§e/bind §8- Szybka zmiana bindow klawiszowych",
-                "",
-                "§e▸ Kliknij, aby wypisać listę na czacie"));
+        // Slot 33: Panel OP (tylko dla OP) albo Komendy (dla gracza)
+        if (p.hasPermission("heephcode.smp.admin")) {
+            inv.setItem(33, makeItem(Material.NETHER_STAR, "&#FFD32A&l👑 Panel OP &8(/smpadmin)", true,
+                    "&7Tryb bez cooldownu, moc OP,",
+                    "&7losowanie mocy i zarządzanie graczami.",
+                    "",
+                    "&e▸ Kliknij, aby otworzyć Panel OP"));
+        } else {
+            inv.setItem(33, makeItem(Material.PAPER, "&f&lKomendy", false,
+                    "&e/moce &8- &7To menu",
+                    "&e/m1 &7/ &e/m2 &8- &7Użycie mocy",
+                    "&e/bind &8- &7Zmiana bindow"));
+        }
 
         // Slot 40: Zamknij
-        inv.setItem(40, makeItem(Material.RED_STAINED_GLASS_PANE, "§c§lZamknij Menu", false, "§7Kliknij, aby zamknąć"));
+        inv.setItem(40, makeItem(Material.RED_STAINED_GLASS_PANE, "&c&lZamknij", false));
 
         p.openInventory(inv);
     }
 
-    // ==================== KATALOG / WYBOR MOCY (54 SLOTY) ====================
+    private ItemStack buildSlotButton(PowerType pow, int slot, BindMode bind, boolean canSwitch) {
+        String key = bind.getSlotShort(slot);
+        if (pow == null) {
+            return makeItem(Material.LIME_DYE, "&a&lSlot #" + slot + " &8▸ &fWybierz Moc", true,
+                    "&7Bind: &e" + key + " &8• &7Komenda: &e/m" + slot,
+                    "",
+                    "&e▸ Kliknij, aby wybrać");
+        }
+        List<String> lore = new ArrayList<>();
+        lore.add("&7" + pow.getDescription());
+        lore.add("&7Odnowienie: &e" + pow.getCooldownSeconds() + "s &8• &7Bind: &e" + key);
+        lore.add("");
+        lore.add("&a▸ LPM: &fUżyj mocy");
+        if (canSwitch) lore.add("&e▸ PPM: &fZmień moc");
+        return makeItem(pow.getIcon(), "&7Slot #" + slot + " &8▸ " + pow.getStyledName(), true, lore);
+    }
+
+    // ==================== KATALOG / WYBOR MOCY (21 MOCY, 54 SLOTY) ====================
     public void openCatalogGui(Player p) {
-        openPowerList(p, MenuType.CATALOG, "§e§lHEEPHCODE SMP §8▸ §fWszystkie Moce (14)");
+        openPowerList(p, MenuType.CATALOG, "&#FFD32A&l✦ HEEPHCODE SMP &8▸ &fWszystkie Moce (21)");
     }
 
     public void openSlotSelectGui(Player p, int slot) {
         MenuType type = (slot == 2) ? MenuType.SELECT_SLOT_2 : MenuType.SELECT_SLOT_1;
-        openPowerList(p, type, "§e§lHEEPHCODE SMP §8▸ §fWybierz Moc #" + slot);
+        openPowerList(p, type, "&#FFD32A&l✦ Wybierz Moc #" + slot);
     }
 
     private void openPowerList(Player p, MenuType menuType, String title) {
         SmpHolder holder = new SmpHolder(menuType);
-        Inventory inv = Bukkit.createInventory(holder, 54, Component.text(title));
+        Inventory inv = Bukkit.createInventory(holder, 54, Text.cc(title));
         holder.setInventory(inv);
 
         fillBorder(inv, 54);
@@ -185,7 +161,6 @@ public class SmpGuiManager {
         UUID u = p.getUniqueId();
         PowerType eq1 = data.getPower(u, 1);
         PowerType eq2 = data.getPower(u, 2);
-        int unlocked = data.getUnlockedSlots(u);
         boolean canSwitch = plugin.isSwitchAllowed();
 
         PowerType[] powers = PowerType.values();
@@ -196,52 +171,37 @@ public class SmpGuiManager {
             boolean equipped = in1 || in2;
 
             List<String> lore = new ArrayList<>();
-            lore.add("§7Kategoria: " + pt.getColor() + pt.getCategory());
-            lore.add("§7" + pt.getDescription());
-            lore.add("§7Cooldown: §e" + pt.getCooldownSeconds() + "s §8| §7Komenda: §e/moc " + pt.getId());
+            lore.add("&8" + pt.getCategory() + " • Odnowienie: &e" + pt.getCooldownSeconds() + "s");
+            lore.add("&7" + pt.getDescription());
             lore.add("");
 
-            if (in1) lore.add("§a✔ Aktualnie na Slocie #1");
-            else if (in2) lore.add("§a✔ Aktualnie na Slocie #2");
+            if (in1) lore.add("&a✔ Slot #1");
+            else if (in2) lore.add("&a✔ Slot #2");
 
             if (menuType == MenuType.CATALOG) {
-                if (!in1 && (eq1 == null || canSwitch)) {
-                    lore.add("§e▸ LPM: §fUstaw na Slot #1");
-                }
-                if (unlocked >= 2) {
-                    if (!in2 && (eq2 == null || canSwitch)) {
-                        lore.add("§b▸ PPM: §fUstaw na Slot #2");
-                    }
-                } else {
-                    lore.add("§8▸ Slot #2 zablokowany (wejdź do Netheru)");
-                }
+                if (!in1 && (eq1 == null || canSwitch)) lore.add("&e▸ LPM: &fUstaw na Slot #1");
+                if (!in2 && (eq2 == null || canSwitch)) lore.add("&b▸ PPM: &fUstaw na Slot #2");
             } else {
                 int target = (menuType == MenuType.SELECT_SLOT_2) ? 2 : 1;
-                if (equipped) {
-                    lore.add("§8▸ Już posiadasz tę moc");
-                } else {
-                    lore.add("§a▸ Kliknij, aby ustawić na Slot #" + target);
-                }
+                if (!equipped) lore.add("&a▸ Kliknij, aby ustawić (#" + target + ")");
             }
 
-            String name = pt.getColor() + "§l" + pt.getDisplayName() + (equipped ? " §a✔" : "");
+            String name = pt.getStyledName() + (equipped ? " &a✔" : "");
             inv.setItem(POWER_SLOTS[i], makeItem(pt.getIcon(), name, equipped, lore));
         }
 
-        // Dolny pasek nawigacji
-        inv.setItem(45, makeItem(Material.ARROW, "§e§l◀ Powrót do Menu", false, "§7Wróć do panelu głównego"));
-        inv.setItem(49, makeItem(Material.COMPARATOR, "§e§lUstawienia Bindów", false,
-                "§7Aktualny bind: §a" + data.getBindMode(u).getDisplayName(),
-                "§e▸ Kliknij, aby zmienić bindy"));
-        inv.setItem(53, makeItem(Material.RED_STAINED_GLASS_PANE, "§c§lZamknij", false, "§7Kliknij, aby zamknąć"));
+        inv.setItem(45, makeItem(Material.ARROW, "&e&l◀ Powrót", false));
+        inv.setItem(49, makeItem(Material.COMPARATOR, "&#7DF9FF&l⌨ Bindy", false,
+                "&7Aktualny: &f" + data.getBindMode(u).getDisplayName()));
+        inv.setItem(53, makeItem(Material.RED_STAINED_GLASS_PANE, "&c&lZamknij", false));
 
         p.openInventory(inv);
     }
 
-    // ==================== GUI USTAWIEN BINDOW (27 SLOTOW) ====================
+    // ==================== GUI BINDOW (27 SLOTOW) ====================
     public void openBindsGui(Player p) {
         SmpHolder holder = new SmpHolder(MenuType.BINDS);
-        Inventory inv = Bukkit.createInventory(holder, 27, Component.text("§e§lHEEPHCODE SMP §8▸ §fWybierz Bindy"));
+        Inventory inv = Bukkit.createInventory(holder, 27, Text.cc("&#7DF9FF&l⌨ HEEPHCODE SMP &8▸ &fBindy"));
         holder.setInventory(inv);
 
         fillBorder(inv, 27);
@@ -252,19 +212,124 @@ public class SmpGuiManager {
             BindMode m = modes[i];
             boolean active = (m == current);
             List<String> lore = new ArrayList<>();
-            lore.add("§f" + m.getSummary());
-            lore.add("§7" + m.getNote());
+            lore.add("&f" + m.getSummary());
+            lore.add("&7" + m.getNote());
             lore.add("");
-            lore.add("§7Slot #1: §e" + m.getSlot1Short() + " §8| §7Slot #2: §e" + m.getSlot2Short());
-            lore.add("§7Komendy: §e/m1§7, §e/m2 §7działają zawsze!");
-            lore.add("");
-            lore.add(active ? "§a✔ AKTYWNY UKŁAD" : "§e▸ Kliknij, aby wybrać ten bind");
+            lore.add(active ? "&a✔ AKTYWNY" : "&e▸ Kliknij, aby wybrać");
 
-            String title = (active ? "§a§l" : "§e§l") + "#" + m.getNumber() + " " + m.getDisplayName() + (active ? " §a✔" : "");
+            String title = (active ? "&a&l" : "&e&l") + "#" + m.getNumber() + " " + m.getDisplayName();
             inv.setItem(BIND_SLOTS[i], makeItem(m.getIcon(), title, active, lore));
         }
 
-        inv.setItem(22, makeItem(Material.ARROW, "§e§l◀ Powrót do Menu", false, "§7Wróć do panelu głównego"));
+        inv.setItem(22, makeItem(Material.ARROW, "&e&l◀ Powrót", false));
+        p.openInventory(inv);
+    }
+
+    // ==================== PANEL OP (/smpadmin) ====================
+    public void openOpPanel(Player p) {
+        if (!p.hasPermission("heephcode.smp.admin")) return;
+        SmpHolder holder = new SmpHolder(MenuType.OP_PANEL);
+        Inventory inv = Bukkit.createInventory(holder, 45, Text.cc("&#FFD32A&l👑 PANEL OP &8▸ &fHeephCode SMP"));
+        holder.setInventory(inv);
+
+        fillBorder(inv, 45);
+
+        boolean noCd = plugin.getData().isOpNoCooldown(p.getUniqueId());
+        boolean blockEm = plugin.isElytraMaceBlocked();
+        boolean canSwitch = plugin.isSwitchAllowed();
+
+        // Slot 10: Tryb bez cooldownu dla OP
+        inv.setItem(10, makeItem(noCd ? Material.LIME_DYE : Material.GRAY_DYE,
+                "&#FFD32A&l⚡ Brak Cooldownu (OP): " + (noCd ? "&aWŁĄCZONY" : "&cWYŁĄCZONY"), noCd,
+                "&7Używaj wszystkich swoich mocy",
+                "&7bez czekania na odnowienie (0s).",
+                "",
+                "&e▸ Kliknij, aby przełączyć"));
+
+        // Slot 12: Ekskluzywna moc OP - Sad Ostateczny
+        inv.setItem(12, makeItem(Material.NETHER_STAR, "&#FF4757&l👑 Sąd Ostateczny &8(/opmoc)", true,
+                "&7Ekskluzywna moc tylko dla OP!",
+                "&7Krąg 8 piorunów + fala 10 obr. (10m).",
+                "",
+                "&e▸ Kliknij, aby użyć teraz"));
+
+        // Slot 14: Blokada Elytra + Mace
+        inv.setItem(14, makeItem(Material.MACE, "&#7DF9FF&l🛡 Blokada Elytra + Mace: " + (blockEm ? "&aWŁĄCZONA" : "&cWYŁĄCZONA"), blockEm,
+                "&7Elytra osobno działa normalnie.",
+                "&7Mace osobno działa normalnie.",
+                "&7Łączenie ich razem jest zablokowane.",
+                "",
+                "&e▸ Kliknij, aby przełączyć"));
+
+        // Slot 16: Swobodna zmiana mocy
+        inv.setItem(16, makeItem(Material.BOOK, "&f&lZmiana Mocy w GUI: " + (canSwitch ? "&aWŁĄCZONA" : "&cWYŁĄCZONA"), canSwitch,
+                "&7Czy gracze mogą sami zmieniać moce.",
+                "",
+                "&e▸ Kliknij, aby przełączyć"));
+
+        // Slot 29: Globalny reset cooldownow
+        inv.setItem(29, makeItem(Material.CLOCK, "&a&l↻ Reset Cooldownów (Wszyscy)", false,
+                "&7Zeruje czas odnowienia każdemu online.",
+                "",
+                "&e▸ Kliknij, aby zresetować"));
+
+        // Slot 31: Zarzadzanie graczami online
+        inv.setItem(31, makeItem(Material.PLAYER_HEAD, "&#FFD32A&l👥 Gracze Online &8(" + Bukkit.getOnlinePlayers().size() + ")", false,
+                "&7Podgląd mocy graczy, reset i losowanie.",
+                "",
+                "&e▸ Kliknij, aby otworzyć listę"));
+
+        // Slot 33: Losuj moce dla wszystkich (Event Roll)
+        inv.setItem(33, makeItem(Material.ENDER_CHEST, "&#FF9FF3&l🎲 Losuj Moce Wszystkim", true,
+                "&7Losuje każdemu graczowi online",
+                "&7po 2 losowe moce (super na eventy!).",
+                "",
+                "&e▸ Kliknij, aby wylosować"));
+
+        inv.setItem(40, makeItem(Material.ARROW, "&e&l◀ Powrót", false));
+        p.openInventory(inv);
+    }
+
+    // ==================== OP LISTA GRACZY ONLINE ====================
+    public void openOpPlayersGui(Player p) {
+        if (!p.hasPermission("heephcode.smp.admin")) return;
+        SmpHolder holder = new SmpHolder(MenuType.OP_PLAYERS);
+        Inventory inv = Bukkit.createInventory(holder, 54, Text.cc("&#FFD32A&l👑 PANEL OP &8▸ &fGracze Online"));
+        holder.setInventory(inv);
+
+        fillBorder(inv, 54);
+
+        PlayerDataManager data = plugin.getData();
+        int idx = 0;
+        for (Player target : Bukkit.getOnlinePlayers()) {
+            if (idx >= 28) break;
+            int row = 1 + (idx / 7);
+            int col = 1 + (idx % 7);
+            int guiSlot = row * 9 + col;
+
+            PowerType p1 = data.getPower(target.getUniqueId(), 1);
+            PowerType p2 = data.getPower(target.getUniqueId(), 2);
+
+            ItemStack head = new ItemStack(Material.PLAYER_HEAD);
+            if (head.getItemMeta() instanceof SkullMeta sm) {
+                sm.setOwningPlayer(target);
+                sm.displayName(Text.cc("&e&l" + target.getName()));
+                sm.lore(List.of(
+                        Text.cc("&7Slot #1: " + (p1 == null ? "&8Brak" : p1.getStyledName())),
+                        Text.cc("&7Slot #2: " + (p2 == null ? "&8Brak" : p2.getStyledName())),
+                        Text.cc(""),
+                        Text.cc("&a▸ LPM: &fReset cooldownów"),
+                        Text.cc("&c▸ PPM: &fWyczyść moce"),
+                        Text.cc("&d▸ Shift+LPM: &fWylosuj 2 losowe moce")
+                ));
+                head.setItemMeta(sm);
+            }
+            inv.setItem(guiSlot, head);
+            holder.getPlayerSlots().put(guiSlot, target.getUniqueId());
+            idx++;
+        }
+
+        inv.setItem(49, makeItem(Material.ARROW, "&e&l◀ Powrót do Panelu OP", false));
         p.openInventory(inv);
     }
 
@@ -283,37 +348,12 @@ public class SmpGuiManager {
         switch (holder.getType()) {
             case MAIN -> {
                 if (slot == 11) {
-                    PowerType p1 = data.getPower(u, 1);
-                    if (p1 == null || (e.isRightClick() && plugin.isSwitchAllowed())) {
-                        clickSound(p);
-                        openSlotSelectGui(p, 1);
-                    } else if (e.isRightClick()) {
-                        p.sendMessage(HeephCodeSmpPlugin.PREFIX + "Zmiana mocy jest zablokowana w konfiguracji!");
-                        noSound(p);
-                    } else {
-                        p.closeInventory();
-                        plugin.getExecutor().tryUse(p, 1);
-                    }
+                    handleMainSlotClick(p, 1, e.isRightClick());
                 } else if (slot == 13) {
                     clickSound(p);
                     openCatalogGui(p);
                 } else if (slot == 15) {
-                    if (data.getUnlockedSlots(u) < 2) {
-                        p.sendMessage(HeephCodeSmpPlugin.PREFIX + "Slot #2 odblokujesz po wejściu do §cNetheru§f!");
-                        noSound(p);
-                        return;
-                    }
-                    PowerType p2 = data.getPower(u, 2);
-                    if (p2 == null || (e.isRightClick() && plugin.isSwitchAllowed())) {
-                        clickSound(p);
-                        openSlotSelectGui(p, 2);
-                    } else if (e.isRightClick()) {
-                        p.sendMessage(HeephCodeSmpPlugin.PREFIX + "Zmiana mocy jest zablokowana w konfiguracji!");
-                        noSound(p);
-                    } else {
-                        p.closeInventory();
-                        plugin.getExecutor().tryUse(p, 2);
-                    }
+                    handleMainSlotClick(p, 2, e.isRightClick());
                 } else if (slot == 29) {
                     clickSound(p);
                     openBindsGui(p);
@@ -324,57 +364,42 @@ public class SmpGuiManager {
                     if (!next) p.sendActionBar(Component.empty());
                     openMainMenu(p);
                 } else if (slot == 33) {
-                    p.closeInventory();
-                    plugin.sendHelp(p);
+                    if (p.hasPermission("heephcode.smp.admin")) {
+                        clickSound(p);
+                        openOpPanel(p);
+                    } else {
+                        p.closeInventory();
+                        plugin.sendHelp(p);
+                    }
                 } else if (slot == 40) {
                     p.closeInventory();
                 }
             }
 
             case CATALOG, SELECT_SLOT_1, SELECT_SLOT_2 -> {
-                if (slot == 45) {
-                    clickSound(p);
-                    openMainMenu(p);
-                    return;
-                }
-                if (slot == 49) {
-                    clickSound(p);
-                    openBindsGui(p);
-                    return;
-                }
-                if (slot == 53) {
-                    p.closeInventory();
-                    return;
-                }
+                if (slot == 45) { clickSound(p); openMainMenu(p); return; }
+                if (slot == 49) { clickSound(p); openBindsGui(p); return; }
+                if (slot == 53) { p.closeInventory(); return; }
 
                 PowerType picked = powerAtSlot(slot);
                 if (picked == null) return;
 
-                int targetSlot;
-                if (holder.getType() == MenuType.SELECT_SLOT_1) {
-                    targetSlot = 1;
-                } else if (holder.getType() == MenuType.SELECT_SLOT_2) {
-                    targetSlot = 2;
-                } else {
-                    targetSlot = e.isRightClick() ? 2 : 1;
-                }
-
-                if (targetSlot > data.getUnlockedSlots(u)) {
-                    p.sendMessage(HeephCodeSmpPlugin.PREFIX + "Slot #2 jest zablokowany! Odblokujesz go po wejściu do §cNetheru§f.");
-                    noSound(p);
-                    return;
-                }
+                int targetSlot = switch (holder.getType()) {
+                    case SELECT_SLOT_1 -> 1;
+                    case SELECT_SLOT_2 -> 2;
+                    default -> e.isRightClick() ? 2 : 1;
+                };
 
                 PowerType existing = data.getPower(u, targetSlot);
                 if (existing != null && !plugin.isSwitchAllowed()) {
-                    p.sendMessage(HeephCodeSmpPlugin.PREFIX + "Ten slot jest już zajęty! Zmiana tylko przez admina.");
+                    p.sendMessage(Text.cc("&8» &cZmiana mocy jest wyłączona."));
                     noSound(p);
                     return;
                 }
 
                 int otherSlot = (targetSlot == 1) ? 2 : 1;
                 if (data.getPower(u, otherSlot) == picked) {
-                    p.sendMessage(HeephCodeSmpPlugin.PREFIX + "Masz już tę moc na Slocie #" + otherSlot + "! Wybierz inną.");
+                    p.sendMessage(Text.cc("&8» &cMasz już tę moc na Slocie #" + otherSlot + "."));
                     noSound(p);
                     return;
                 }
@@ -382,34 +407,126 @@ public class SmpGuiManager {
                 data.setPower(u, targetSlot, picked);
                 data.setCooldownEnd(u, targetSlot, 0L);
                 BindMode bm = data.getBindMode(u);
-                p.playSound(p.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.7f, 1.25f);
-                p.sendMessage(HeephCodeSmpPlugin.PREFIX + "Ustawiono " + picked.getColor() + "§l" + picked.getDisplayName()
-                        + " §fna §eSlocie #" + targetSlot + "§f!");
-                p.sendMessage("§7▸ §fUżywaj pod §e" + bm.getSlotShort(targetSlot)
-                        + " §7lub komendą §e/m" + targetSlot + " §7/ §e/moc " + picked.getId());
+                p.playSound(p.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.9f, 1.3f);
+                p.sendMessage(Text.cc("&8» &fSlot #" + targetSlot + ": " + picked.getStyledName()
+                        + " &8(" + bm.getSlotShort(targetSlot) + " • " + picked.getCooldownSeconds() + "s)"));
 
-                if (holder.getType() == MenuType.CATALOG) {
-                    openCatalogGui(p);
-                } else {
-                    openMainMenu(p);
-                }
+                if (holder.getType() == MenuType.CATALOG) openCatalogGui(p);
+                else openMainMenu(p);
             }
 
             case BINDS -> {
-                if (slot == 22) {
-                    clickSound(p);
-                    openMainMenu(p);
-                    return;
-                }
+                if (slot == 22) { clickSound(p); openMainMenu(p); return; }
                 BindMode picked = bindAtSlot(slot);
                 if (picked == null) return;
                 data.setBindMode(u, picked);
                 p.playSound(p.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.9f, 1.3f);
-                p.sendMessage(HeephCodeSmpPlugin.PREFIX + "Zmieniono układ bindów na: §a" + picked.getDisplayName());
-                p.sendMessage("§7▸ §f" + picked.getSummary());
+                p.sendMessage(Text.cc("&8» &fBindy: &a" + picked.getDisplayName()
+                        + " &8(" + picked.getSlot1Short() + " / " + picked.getSlot2Short() + ")"));
                 openBindsGui(p);
             }
+
+            case OP_PANEL -> {
+                if (!p.hasPermission("heephcode.smp.admin")) { p.closeInventory(); return; }
+                if (slot == 40) { clickSound(p); openMainMenu(p); return; }
+                if (slot == 10) {
+                    boolean nowOn = data.toggleOpNoCooldown(u);
+                    clickSound(p);
+                    p.sendMessage(Text.cc("&8» &eBrak Cooldownu (OP): " + (nowOn ? "&aWŁĄCZONY" : "&cWYŁĄCZONY")));
+                    openOpPanel(p);
+                } else if (slot == 12) {
+                    p.closeInventory();
+                    plugin.getExecutor().executeOpUltimate(p);
+                } else if (slot == 14) {
+                    boolean next = !plugin.isElytraMaceBlocked();
+                    plugin.getConfig().set("block-elytra-mace", next);
+                    plugin.saveConfig();
+                    clickSound(p);
+                    p.sendMessage(Text.cc("&8» &eBlokada Elytra + Mace: " + (next ? "&aWŁĄCZONA" : "&cWYŁĄCZONA")));
+                    openOpPanel(p);
+                } else if (slot == 16) {
+                    boolean next = !plugin.isSwitchAllowed();
+                    plugin.getConfig().set("allow-power-switch", next);
+                    plugin.saveConfig();
+                    clickSound(p);
+                    p.sendMessage(Text.cc("&8» &eZmiana mocy w GUI: " + (next ? "&aWŁĄCZONA" : "&cWYŁĄCZONA")));
+                    openOpPanel(p);
+                } else if (slot == 29) {
+                    data.resetAllCooldowns();
+                    p.playSound(p.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.8f, 1.4f);
+                    p.sendMessage(Text.cc("&8» &aZresetowano cooldowny wszystkim graczom!"));
+                    openOpPanel(p);
+                } else if (slot == 31) {
+                    clickSound(p);
+                    openOpPlayersGui(p);
+                } else if (slot == 33) {
+                    assignRandomPowersToAll();
+                    p.playSound(p.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.8f, 1.2f);
+                    p.sendMessage(Text.cc("&8» &dWylosowano 2 losowe moce wszystkim graczom online!"));
+                    openOpPanel(p);
+                }
+            }
+
+            case OP_PLAYERS -> {
+                if (!p.hasPermission("heephcode.smp.admin")) { p.closeInventory(); return; }
+                if (slot == 49) { clickSound(p); openOpPanel(p); return; }
+                UUID targetId = holder.getPlayerSlots().get(slot);
+                if (targetId == null) return;
+                Player target = Bukkit.getPlayer(targetId);
+                if (target == null) { openOpPlayersGui(p); return; }
+
+                if (e.isShiftClick()) {
+                    assignRandomPowers(target);
+                    p.sendMessage(Text.cc("&8» &dWylosowano nowe moce dla &f" + target.getName()));
+                } else if (e.isRightClick()) {
+                    data.setPower(targetId, 1, null);
+                    data.setPower(targetId, 2, null);
+                    data.setCooldownEnd(targetId, 1, 0L);
+                    data.setCooldownEnd(targetId, 2, 0L);
+                    p.sendMessage(Text.cc("&8» &cWyczyszczono moce gracza &f" + target.getName()));
+                } else {
+                    data.setCooldownEnd(targetId, 1, 0L);
+                    data.setCooldownEnd(targetId, 2, 0L);
+                    p.sendMessage(Text.cc("&8» &aZresetowano cooldowny gracza &f" + target.getName()));
+                }
+                clickSound(p);
+                openOpPlayersGui(p);
+            }
         }
+    }
+
+    private void handleMainSlotClick(Player p, int slotNum, boolean rightClick) {
+        PowerType current = plugin.getData().getPower(p.getUniqueId(), slotNum);
+        if (current == null || (rightClick && plugin.isSwitchAllowed())) {
+            clickSound(p);
+            openSlotSelectGui(p, slotNum);
+        } else if (rightClick) {
+            p.sendMessage(Text.cc("&8» &cZmiana mocy jest wyłączona."));
+            noSound(p);
+        } else {
+            p.closeInventory();
+            plugin.getExecutor().tryUse(p, slotNum);
+        }
+    }
+
+    public void assignRandomPowersToAll() {
+        for (Player target : Bukkit.getOnlinePlayers()) {
+            assignRandomPowers(target);
+        }
+    }
+
+    public void assignRandomPowers(Player target) {
+        List<PowerType> pool = new ArrayList<>(List.of(PowerType.values()));
+        Collections.shuffle(pool);
+        PowerType p1 = pool.get(0);
+        PowerType p2 = pool.get(1);
+        PlayerDataManager data = plugin.getData();
+        data.setPower(target.getUniqueId(), 1, p1);
+        data.setPower(target.getUniqueId(), 2, p2);
+        data.setCooldownEnd(target.getUniqueId(), 1, 0L);
+        data.setCooldownEnd(target.getUniqueId(), 2, 0L);
+        target.playSound(target.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.9f, 1.3f);
+        target.sendMessage(Text.cc("&8» &fWylosowano: " + p1.getStyledName() + " &8+ " + p2.getStyledName()));
     }
 
     private PowerType powerAtSlot(int slot) {
@@ -447,10 +564,10 @@ public class SmpGuiManager {
         ItemStack stack = new ItemStack(mat);
         ItemMeta meta = stack.getItemMeta();
         if (meta != null) {
-            meta.displayName(Component.text(name));
+            meta.displayName(Text.cc(name));
             if (loreLines != null && !loreLines.isEmpty()) {
                 List<Component> comps = new ArrayList<>(loreLines.size());
-                for (String line : loreLines) comps.add(Component.text(line));
+                for (String line : loreLines) comps.add(Text.cc(line));
                 meta.lore(comps);
             }
             if (glow) {

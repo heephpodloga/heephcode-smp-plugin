@@ -1,31 +1,36 @@
 name: HeephCodeSMP
-version: 2.0.0
+version: 3.0.0
 main: pl.heephcode.smp.HeephCodeSmpPlugin
 api-version: '1.21'
 author: heephcode.gg
-description: Osobny plugin na 14 supermocy PvP/SMP z GUI, prostymi bindami i komendami
+description: 21 supermocy PvP/SMP, prosty HUD, łatwe bindy, blokada Elytra+Mace i Panel OP
 commands:
   heephcode-smp:
-    description: Otwiera glowne menu GUI supermocy lub uzywa mocy przez komende
+    description: Menu GUI supermocy i użycie mocy komendą
     aliases: [moce, moc, smp, supermoce]
-    usage: /heephcode-smp [1|2|bind|lista|<nazwa_mocy>]
+    usage: /heephcode-smp [1|2|bind|lista|<nazwa>]
   m1:
-    description: Uzywa supermocy ze slotu 1
+    description: Używa mocy ze Slotu #1
     aliases: [moc1, uzyj1]
     usage: /m1
   m2:
-    description: Uzywa supermocy ze slotu 2
+    description: Używa mocy ze Slotu #2
     aliases: [moc2, uzyj2]
     usage: /m2
   bind:
-    description: Otwiera GUI ustawien bindow lub zmienia tryb bindow
+    description: Wybór bindow klawiszowych
     aliases: [bindy, mocbind]
     usage: /bind [1-5]
-  heephmoce:
-    description: Komenda admina do zarzadzania mocami graczy
+  smpadmin:
+    description: Panel OP i zarządzanie mocami
+    aliases: [heephmoce, oppanel]
     permission: heephcode.smp.admin
-    usage: /heephmoce <reset|set|unlock|cooldown|info> <gracz> [slot/ile] [moc]
+    usage: /smpadmin [reset|set|cooldown|nocd|opmoc|losuj|info]
+  opmoc:
+    description: Ekskluzywna moc OP - Sąd Ostateczny
+    permission: heephcode.smp.admin
+    usage: /opmoc
 permissions:
   heephcode.smp.admin:
-    description: Pelny dostep do zarzadzania mocami graczy
+    description: Dostęp do Panelu OP, trybu bez cooldownu i mocy OP
     default: op
