@@ -1,5 +1,5 @@
 name: HeephCodeSMP
-version: 4.0.0
+version: 4.1.0
 main: pl.heephcode.smp.HeephCodeSmpPlugin
 api-version: '1.21'
 author: heephcode.gg

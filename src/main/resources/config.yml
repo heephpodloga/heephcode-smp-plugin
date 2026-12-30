@@ -25,9 +25,11 @@ auth:
   # Minimalna długość hasła
   min-password-length: 4
 
-# --- SMART ANTICHEAT (TYLKO ALERTY DO OP — ZERO AUTO-BANÓW!) ---
+# --- SMART ANTICHEAT (ALERTY DO OP + STOPOWANIE CHEATÓW — ZERO AUTO-BANÓW!) ---
 anticheat:
   enabled: true
+  # Czy AntiCheat ma aktywnie stopować cheaty (anulować nadmiarowe bloki/hity, cofać Fly/Speed) — nigdy nie banuje!
+  prevent-cheats: true
   # Minimalny odstęp (ms) między kolejnymi alertami tej samej kategorii dla jednego gracza
   alert-cooldown-ms: 4000
   # Próg bloków/s dla twardych bloków (bez Eff V + Haste II)

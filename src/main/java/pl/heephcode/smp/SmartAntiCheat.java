@@ -46,9 +46,9 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Smart AntiCheat — TYLKO ALERTY DO OP (ZERO auto-banów i auto-kicków!).
- * Uwzględnia Efficiency, Haste, ping, moce HeephCodeSMP oraz Elytrę,
- * aby eliminować fałszywe alarmy u uczciwych graczy.
+ * Smart AntiCheat — ALERTY DO OP + SOFT STOPOWANIE CHEATÓW (ZERO auto-banów i auto-kicków!).
+ * Blokuje nadmiarowe niszczenie/stawianie bloków, niemożliwe hity (Reach/KillAura/CPS)
+ * oraz cofa przy Fly/Speed, jednocześnie chroniąc uczciwych graczy (Eff/Haste/Ping/Moce/Elytra).
  */
 public class SmartAntiCheat implements Listener {
 
@@ -81,10 +81,13 @@ public class SmartAntiCheat implements Listener {
         final Map<String, Long> lastAlertByCheck = new HashMap<>();
         final List<String> recentAlerts = new ArrayList<>();
 
+        Location lastSafeGround = null;
         long graceUntil = 0L;
+        long lastWarnActionBar = 0L;
         int airHoverTicks = 0;
         int speedStreak = 0;
         int totalAlerts = 0;
+        int totalBlocked = 0;
     }
 
     private final HeephCodeSmpPlugin plugin;
@@ -102,6 +105,15 @@ public class SmartAntiCheat implements Listener {
 
     public void setEnabled(boolean enabled) {
         plugin.getConfig().set("anticheat.enabled", enabled);
+        plugin.saveConfig();
+    }
+
+    public boolean isPreventEnabled() {
+        return plugin.getConfig().getBoolean("anticheat.prevent-cheats", true);
+    }
+
+    public void setPreventEnabled(boolean prevent) {
+        plugin.getConfig().set("anticheat.prevent-cheats", prevent);
         plugin.saveConfig();
     }
 
@@ -144,9 +156,17 @@ public class SmartAntiCheat implements Listener {
         }
     }
 
-    // ==================== 1. NUKER / FASTBREAK + X-RAY ====================
+    private void warnSuspect(Player p, PlayerTracker t, String msg) {
+        long now = System.currentTimeMillis();
+        if (now - t.lastWarnActionBar >= 1500L) {
+            t.lastWarnActionBar = now;
+            p.sendActionBar(Text.cc("&c⚠ " + msg));
+        }
+    }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    // ==================== 1. NUKER / FASTBREAK (STOP + ALERT) + X-RAY (ALERT) ====================
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onBlockBreak(BlockBreakEvent e) {
         Player p = e.getPlayer();
         if (isExempt(p)) return;
@@ -160,7 +180,6 @@ public class SmartAntiCheat implements Listener {
         t.allBreaks.addLast(now);
         prune(t.allBreaks, now, 1000L);
 
-        // Twarde bloki (ignorujemy trawę, pochodnie, liście, kwiatki, bambus itp.)
         boolean isHard = hardness >= 1.2f && mat != Material.NETHERRACK && mat != Material.SLIME_BLOCK && mat != Material.HONEY_BLOCK;
         if (isHard) {
             t.hardBreaks.addLast(now);
@@ -184,32 +203,48 @@ public class SmartAntiCheat implements Listener {
         int totalBps = t.allBreaks.size();
 
         if (hardBps > allowedHard) {
-            flag(p, "Nuker/FastBreak", "niszczy " + hardBps + " twardych bloków/s (limit: " + allowedHard + "/s, łącznie: " + totalBps + "/s)");
+            boolean blocked = false;
+            if (isPreventEnabled()) {
+                e.setCancelled(true);
+                t.totalBlocked++;
+                blocked = true;
+                warnSuspect(p, t, "Zwolnij! Zbyt szybkie niszczenie bloków.");
+            }
+            flag(p, "Nuker/FastBreak", "niszczy " + hardBps + " twardych bloków/s (limit: " + allowedHard + "/s)", blocked);
+            return;
         } else if (totalBps > totalLimit) {
-            flag(p, "Nuker", "niszczy " + totalBps + " bloków/s (ponad ludzki limit " + totalLimit + "/s)");
+            boolean blocked = false;
+            if (isPreventEnabled()) {
+                e.setCancelled(true);
+                t.totalBlocked++;
+                blocked = true;
+                warnSuspect(p, t, "Zwolnij! Zbyt szybkie niszczenie bloków.");
+            }
+            flag(p, "Nuker", "niszczy " + totalBps + " bloków/s (limit " + totalLimit + "/s)", blocked);
+            return;
         }
 
-        // X-Ray detector (diamenty i ancient debris w oknie 3 minut)
+        // X-Ray (TYLKO alert — nigdy nie blokujemy wykopania rudy uczciwemu graczowi)
         if (mat == Material.DIAMOND_ORE || mat == Material.DEEPSLATE_DIAMOND_ORE) {
             t.diamondMines.addLast(now);
             prune(t.diamondMines, now, 180_000L);
             int limit = plugin.getConfig().getInt("anticheat.xray-diamonds-3min", 16);
             if (t.diamondMines.size() >= limit) {
-                flag(p, "X-Ray", "wykopał " + t.diamondMines.size() + " rud diamentów w 3 min!");
+                flag(p, "X-Ray", "wykopał " + t.diamondMines.size() + " rud diamentów w 3 min!", false);
             }
         } else if (mat == Material.ANCIENT_DEBRIS) {
             t.debrisMines.addLast(now);
             prune(t.debrisMines, now, 180_000L);
             int limit = plugin.getConfig().getInt("anticheat.xray-debris-3min", 8);
             if (t.debrisMines.size() >= limit) {
-                flag(p, "X-Ray", "wykopał " + t.debrisMines.size() + " Ancient Debris w 3 min!");
+                flag(p, "X-Ray", "wykopał " + t.debrisMines.size() + " Ancient Debris w 3 min!", false);
             }
         }
     }
 
-    // ==================== 2. FASTPLACE & SCAFFOLD ====================
+    // ==================== 2. FASTPLACE & SCAFFOLD (STOP + ALERT) ====================
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onBlockPlace(BlockPlaceEvent e) {
         Player p = e.getPlayer();
         if (isExempt(p)) return;
@@ -222,10 +257,18 @@ public class SmartAntiCheat implements Listener {
 
         int placeLimit = plugin.getConfig().getInt("anticheat.place-blocks-per-sec-max", 15);
         if (t.blockPlaces.size() > placeLimit) {
-            flag(p, "FastPlace", "stawia " + t.blockPlaces.size() + " bloków/s");
+            boolean blocked = false;
+            if (isPreventEnabled()) {
+                e.setCancelled(true);
+                t.totalBlocked++;
+                blocked = true;
+                warnSuspect(p, t, "Zwolnij stawianie bloków!");
+            }
+            flag(p, "FastPlace", "stawia " + t.blockPlaces.size() + " bloków/s", blocked);
+            return;
         }
 
-        // Scaffold: stawia blok pod stopami patrząc przed siebie (pitch < 48° i sprint)
+        // Scaffold: stawia blok pod stopami patrząc prosto przed siebie podczas sprintu
         Location pLoc = p.getLocation();
         Block placed = e.getBlockPlaced();
         if (p.isSprinting()
@@ -236,14 +279,21 @@ public class SmartAntiCheat implements Listener {
             t.scaffoldFlags.addLast(now);
             prune(t.scaffoldFlags, now, 3000L);
             if (t.scaffoldFlags.size() >= 3) {
-                flag(p, "Scaffold", "stawia bloki pod sobą patrząc prosto (pitch " + String.format("%.0f°", pLoc.getPitch()) + ")");
+                boolean blocked = false;
+                if (isPreventEnabled()) {
+                    e.setCancelled(true);
+                    t.totalBlocked++;
+                    blocked = true;
+                    warnSuspect(p, t, "Podejrzane budowanie (Scaffold) zablokowane!");
+                }
+                flag(p, "Scaffold", "stawia bloki pod sobą patrząc prosto (pitch " + String.format("%.0f°", pLoc.getPitch()) + ")", blocked);
             }
         }
     }
 
-    // ==================== 3. REACH, AUTOCLICKER (CPS), KILLAURA ====================
+    // ==================== 3. REACH, AUTOCLICKER (CPS), KILLAURA (STOP + ALERT) ====================
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onCombat(EntityDamageByEntityEvent e) {
         if (!(e.getDamager() instanceof Player attacker)) return;
         if (isExempt(attacker)) return;
@@ -262,7 +312,14 @@ public class SmartAntiCheat implements Listener {
             t.cpsFlags.addLast(now);
             prune(t.cpsFlags, now, 3000L);
             if (t.cpsFlags.size() >= 2) {
-                flag(attacker, "AutoClicker", t.attacks.size() + " CPS (uderzeń/s)");
+                boolean blocked = false;
+                if (isPreventEnabled()) {
+                    e.setCancelled(true);
+                    t.totalBlocked++;
+                    blocked = true;
+                }
+                flag(attacker, "AutoClicker", t.attacks.size() + " CPS (uderzeń/s)", blocked);
+                if (blocked) return;
             }
         }
 
@@ -274,20 +331,34 @@ public class SmartAntiCheat implements Listener {
             t.reachHits.addLast(now);
             prune(t.reachHits, now, 4500L);
             if (t.reachHits.size() >= 2) {
-                flag(attacker, "Reach", String.format("dystans %.2fm (ping %dms)", boxDist, attacker.getPing()));
+                boolean blocked = false;
+                if (isPreventEnabled()) {
+                    e.setCancelled(true);
+                    t.totalBlocked++;
+                    blocked = true;
+                }
+                flag(attacker, "Reach", String.format("dystans %.2fm (ping %dms)", boxDist, attacker.getPing()), blocked);
+                if (blocked) return;
             }
         }
 
-        // C) KillAura (uderzenie w plecy — cel poza polem widzenia)
+        // C) KillAura (uderzenie za plecami)
         if (victim instanceof LivingEntity && boxDist > 1.7) {
             Vector toVictim = victim.getBoundingBox().getCenter().subtract(attacker.getEyeLocation().toVector());
             if (toVictim.lengthSquared() > 0.01) {
                 double angleDeg = Math.toDegrees(attacker.getEyeLocation().getDirection().angle(toVictim));
-                if (angleDeg > 108.0) {
+                if (angleDeg > 110.0) {
                     t.backHits.addLast(now);
                     prune(t.backHits, now, 4000L);
                     if (t.backHits.size() >= 2) {
-                        flag(attacker, "KillAura", String.format("atak pod kątem %.0f° (za plecami)", angleDeg));
+                        boolean blocked = false;
+                        if (isPreventEnabled()) {
+                            e.setCancelled(true);
+                            t.totalBlocked++;
+                            blocked = true;
+                        }
+                        flag(attacker, "KillAura", String.format("atak pod kątem %.0f° (za plecami)", angleDeg), blocked);
+                        if (blocked) return;
                     }
                 }
             }
@@ -298,55 +369,83 @@ public class SmartAntiCheat implements Listener {
             t.recentTargets.entrySet().removeIf(en -> (now - en.getValue()) > 150L);
             t.recentTargets.put(victim.getUniqueId(), now);
             if (t.recentTargets.size() >= 3) {
-                flag(attacker, "MultiAura", "uderzył " + t.recentTargets.size() + " graczy naraz w 150ms");
+                boolean blocked = false;
+                if (isPreventEnabled()) {
+                    e.setCancelled(true);
+                    t.totalBlocked++;
+                    blocked = true;
+                }
+                flag(attacker, "MultiAura", "uderzył " + t.recentTargets.size() + " graczy naraz w 150ms", blocked);
                 t.recentTargets.clear();
             }
         }
     }
 
-    // ==================== 4. FLY & SPEED (BEZPIECZNE DLA MOCY I ELYTRY) ====================
+    // ==================== 4. FLY & SPEED (COFKA + ALERT, BEZPIECZNE DLA MOCY I ELYTRY) ====================
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onMove(PlayerMoveEvent e) {
         Player p = e.getPlayer();
         if (isExempt(p)) return;
+        PlayerTracker t = tracker(p);
+
+        Location from = e.getFrom();
+        Location to = e.getTo();
+        if (from.getWorld() != to.getWorld()) {
+            t.lastSafeGround = to.clone();
+            return;
+        }
+
+        // Zapisujemy ostatnią bezpieczną pozycję na ziemi do cofki przy Fly/Speed
+        if (from.clone().subtract(0, 0.25, 0).getBlock().getType().isSolid()) {
+            t.lastSafeGround = from.clone();
+        }
+
         if (p.getAllowFlight() || p.isFlying() || p.isGliding() || p.isInsideVehicle()
                 || p.isInWater() || p.isSwimming() || p.isRiptiding() || p.isClimbing()) {
-            PlayerTracker t = tracker(p);
             t.airHoverTicks = 0;
             t.speedStreak = 0;
             return;
         }
 
         long now = System.currentTimeMillis();
-        PlayerTracker t = tracker(p);
         if (now < t.graceUntil) return;
         if (p.hasPotionEffect(PotionEffectType.LEVITATION) || p.hasPotionEffect(PotionEffectType.SLOW_FALLING)) {
             t.airHoverTicks = 0;
             return;
         }
 
-        Location from = e.getFrom();
-        Location to = e.getTo();
-        if (from.getWorld() != to.getWorld()) return;
-
         double dx = to.getX() - from.getX();
         double dy = to.getY() - from.getY();
         double dz = to.getZ() - from.getZ();
         double horiz = Math.hypot(dx, dz);
 
-        // Fly / Air-Hover check
+        // Fly / Air-Hover check + cofnięcie na ziemię / ściągnięcie w dół
         if (!hasSupportNearby(to) && dy >= -0.02 && dy <= 0.65) {
             t.airHoverTicks++;
             if (t.airHoverTicks >= 42) {
-                flag(p, "Fly/Hover", "unosi się w powietrzu bez bloków pod sobą");
-                t.airHoverTicks = 20;
+                boolean blocked = false;
+                if (isPreventEnabled()) {
+                    blocked = true;
+                    t.totalBlocked++;
+                    if (t.lastSafeGround != null && t.lastSafeGround.getWorld() == to.getWorld()
+                            && t.lastSafeGround.distanceSquared(to) <= 900.0) {
+                        e.setTo(t.lastSafeGround);
+                    } else {
+                        e.setTo(from);
+                        p.setVelocity(new Vector(0, -0.5, 0));
+                    }
+                    warnSuspect(p, t, "Latanie (Fly) zostało cofnięte!");
+                }
+                flag(p, "Fly/Hover", "unosi się w powietrzu bez bloków pod sobą", blocked);
+                t.airHoverTicks = 25;
+                return;
             }
         } else {
             t.airHoverTicks = 0;
         }
 
-        // Speed check (uwzględnia Speed potion, lód i sprint-jump)
+        // Speed check + cofnięcie pozycji (rubberband)
         PotionEffect spd = p.getPotionEffect(PotionEffectType.SPEED);
         double spdMult = spd != null ? (1.0 + 0.25 * (spd.getAmplifier() + 1)) : 1.0;
         boolean onIce = isIceBelow(to);
@@ -354,8 +453,16 @@ public class SmartAntiCheat implements Listener {
         if (horiz > maxHoriz && horiz < 4.0) {
             t.speedStreak++;
             if (t.speedStreak >= 6) {
-                flag(p, "Speed", String.format("prędkość %.2f b/tick (norma: %.2f)", horiz, maxHoriz));
-                t.speedStreak = 0;
+                boolean blocked = false;
+                if (isPreventEnabled()) {
+                    blocked = true;
+                    t.totalBlocked++;
+                    e.setTo(from);
+                    p.setVelocity(new Vector(0, Math.min(0, p.getVelocity().getY()), 0));
+                    warnSuspect(p, t, "Zbyt wysoka prędkość (Speed) — cofnięto!");
+                }
+                flag(p, "Speed", String.format("prędkość %.2f b/tick (norma: %.2f)", horiz, maxHoriz), blocked);
+                t.speedStreak = 2;
             }
         } else {
             t.speedStreak = Math.max(0, t.speedStreak - 1);
@@ -375,12 +482,13 @@ public class SmartAntiCheat implements Listener {
         if (t != null) {
             t.airHoverTicks = 0;
             t.speedStreak = 0;
+            t.lastSafeGround = null;
         }
     }
 
     // ==================== WYSYLANIE ALERTU DO OP (NIGDY NIE BANUJE!) ====================
 
-    private void flag(Player suspect, String checkName, String detail) {
+    private void flag(Player suspect, String checkName, String detail, boolean blocked) {
         long now = System.currentTimeMillis();
         PlayerTracker t = tracker(suspect);
         long cd = plugin.getConfig().getLong("anticheat.alert-cooldown-ms", 4000L);
@@ -390,7 +498,8 @@ public class SmartAntiCheat implements Listener {
         t.totalAlerts++;
 
         String timeStr = TIME_FMT.format(new Date(now));
-        String shortLog = "&8[" + timeStr + "] &e" + checkName + "&7: &f" + detail;
+        String tag = blocked ? " &c[STOP]" : "";
+        String shortLog = "&8[" + timeStr + "] &e" + checkName + tag + "&7: &f" + detail;
         t.recentAlerts.add(0, shortLog);
         while (t.recentAlerts.size() > 12) t.recentAlerts.remove(t.recentAlerts.size() - 1);
 
@@ -410,7 +519,7 @@ public class SmartAntiCheat implements Listener {
                 .hoverEvent(HoverEvent.showText(Text.cc("&7Kliknij, aby otworzyć Panel Admina dla &f" + suspect.getName())));
 
         Component alertMsg = Text.cc("&#FF4757&l⚠ AC &8» &f" + suspect.getName()
-                + " &8[&#FFD32A" + checkName + "&8] &7" + detail)
+                + " &8[&#FFD32A" + checkName + "&8]" + tag + " &7" + detail)
                 .append(tpBtn).append(ssBtn).append(panelBtn);
 
         for (Player op : Bukkit.getOnlinePlayers()) {
@@ -426,7 +535,7 @@ public class SmartAntiCheat implements Listener {
     public void openAcGui(Player op) {
         if (!op.hasPermission("heephcode.smp.admin")) return;
         AcHolder holder = new AcHolder();
-        Inventory inv = Bukkit.createInventory(holder, 54, Text.cc("&#FF4757&l⚠ SMART ANTICHEAT &8▸ &fAlerty"));
+        Inventory inv = Bukkit.createInventory(holder, 54, Text.cc("&#FF4757&l⚠ SMART ANTICHEAT &8▸ &fAlerty & Stop"));
         holder.setInventory(inv);
 
         ItemStack border = item(Material.BLACK_STAINED_GLASS_PANE, " ");
@@ -436,7 +545,6 @@ public class SmartAntiCheat implements Listener {
             inv.setItem(i, (r == 0 || r == 5 || c == 0 || c == 8) ? border : bg);
         }
 
-        // Lista graczy online z alertami (posortowana od największej liczby alertów)
         List<Player> players = new ArrayList<>(Bukkit.getOnlinePlayers());
         players.sort((a, b) -> Integer.compare(getAlertCount(b.getUniqueId()), getAlertCount(a.getUniqueId())));
 
@@ -446,13 +554,14 @@ public class SmartAntiCheat implements Listener {
             int slot = (1 + idx / 7) * 9 + (1 + idx % 7);
             PlayerTracker t = trackers.get(pl.getUniqueId());
             int count = t != null ? t.totalAlerts : 0;
+            int blocked = t != null ? t.totalBlocked : 0;
 
             ItemStack head = new ItemStack(Material.PLAYER_HEAD);
             if (head.getItemMeta() instanceof SkullMeta sm) {
                 sm.setOwningPlayer(pl);
                 sm.displayName(Text.cc((count > 0 ? "&#FF4757&l" : "&a&l") + pl.getName() + " &8(" + count + " alertów)"));
                 List<Component> lore = new ArrayList<>();
-                lore.add(Text.cc("&7Ping: &f" + pl.getPing() + "ms"));
+                lore.add(Text.cc("&7Ping: &f" + pl.getPing() + "ms &8| &7Zablokowane akcje: &e" + blocked));
                 if (t != null && !t.recentAlerts.isEmpty()) {
                     lore.add(Text.cc("&7Ostatnie alerty:"));
                     for (int i = 0; i < Math.min(4, t.recentAlerts.size()); i++) {
@@ -476,12 +585,16 @@ public class SmartAntiCheat implements Listener {
         inv.setItem(45, item(Material.ARROW, "&e&l◀ Powrót do Panelu Admina"));
         inv.setItem(47, item(isEnabled() ? Material.LIME_DYE : Material.GRAY_DYE,
                 "&f&lAntiCheat: " + (isEnabled() ? "&aWŁĄCZONY" : "&cWYŁĄCZONY"),
-                "&7Tylko alerty — nigdy nie banuje automatycznie!"));
-        inv.setItem(49, item(isOpReceivingAlerts(op.getUniqueId()) ? Material.BELL : Material.BARRIER,
-                "&f&lMoje Alerty na Czacie: " + (isOpReceivingAlerts(op.getUniqueId()) ? "&aWŁĄCZONE" : "&cWYCISZONE"),
-                "&7Kliknij, aby włączyć/wyciszyć powiadomienia"));
-        inv.setItem(51, item(Material.BUCKET, "&c&lWyczyść Historię Alertów",
-                "&7Zeruje liczniki podejrzeń dla wszystkich graczy"));
+                "&7Nigdy nie banuje automatycznie!"));
+        inv.setItem(48, item(isPreventEnabled() ? Material.SHIELD : Material.BARRIER,
+                "&#7DF9FF&l🛡 Stopowanie Cheatów: " + (isPreventEnabled() ? "&aON" : "&cOFF"),
+                "&7Blokuje Nuker/FastPlace/Scaffold/Reach/CPS",
+                "&7i cofa przy Fly/Speed (bez banowania!)"));
+        inv.setItem(50, item(isOpReceivingAlerts(op.getUniqueId()) ? Material.BELL : Material.GRAY_CONCRETE,
+                "&f&lMoje Alerty: " + (isOpReceivingAlerts(op.getUniqueId()) ? "&aWŁĄCZONE" : "&cWYCISZONE"),
+                "&7Kliknij, aby przełączyć powiadomienia"));
+        inv.setItem(51, item(Material.BUCKET, "&c&lWyczyść Historię",
+                "&7Zeruje liczniki podejrzeń dla wszystkich"));
         inv.setItem(53, item(Material.RED_STAINED_GLASS_PANE, "&c&lZamknij"));
 
         op.openInventory(inv);
@@ -503,7 +616,14 @@ public class SmartAntiCheat implements Listener {
             openAcGui(op);
             return;
         }
-        if (slot == 49) {
+        if (slot == 48) {
+            setPreventEnabled(!isPreventEnabled());
+            op.playSound(op.getLocation(), Sound.UI_BUTTON_CLICK, 0.7f, 1.15f);
+            op.sendMessage(Text.cc("&8» &fStopowanie cheatów (AC): " + (isPreventEnabled() ? "&aWŁĄCZONE" : "&cWYŁĄCZONE")));
+            openAcGui(op);
+            return;
+        }
+        if (slot == 50) {
             boolean on = toggleOpAlerts(op.getUniqueId());
             op.sendMessage(Text.cc("&8» &fAlerty AntiCheat: " + (on ? "&aWŁĄCZONE" : "&cWYCISZONE")));
             openAcGui(op);
@@ -535,14 +655,10 @@ public class SmartAntiCheat implements Listener {
         return t != null ? t.totalAlerts : 0;
     }
 
-    public List<String> getRecentAlertsFor(UUID uuid) {
-        PlayerTracker t = trackers.get(uuid);
-        return t != null ? t.recentAlerts : List.of();
-    }
-
     public void clearAllAlerts() {
         trackers.values().forEach(t -> {
             t.totalAlerts = 0;
+            t.totalBlocked = 0;
             t.recentAlerts.clear();
         });
         globalLog.clear();
@@ -551,7 +667,9 @@ public class SmartAntiCheat implements Listener {
     public void sendPlayerReport(Player op, Player target) {
         PlayerTracker t = trackers.get(target.getUniqueId());
         op.sendMessage(Text.cc("&8» &#FF4757&lAC Raport: &f" + target.getName()
-                + " &8| Alerty: &e" + (t != null ? t.totalAlerts : 0) + " &8| Ping: &7" + target.getPing() + "ms"));
+                + " &8| Alerty: &e" + (t != null ? t.totalAlerts : 0)
+                + " &8| Zablokowane: &c" + (t != null ? t.totalBlocked : 0)
+                + " &8| Ping: &7" + target.getPing() + "ms"));
         if (t == null || t.recentAlerts.isEmpty()) {
             op.sendMessage(Text.cc(" &a✔ Brak podejrzanych zdarzeń."));
             return;

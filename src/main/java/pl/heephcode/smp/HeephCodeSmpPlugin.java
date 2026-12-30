@@ -508,6 +508,10 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
                     antiCheat.setEnabled(!antiCheat.isEnabled());
                     sender.sendMessage(Text.cc("&8» &fSmart AntiCheat: " + (antiCheat.isEnabled() ? "&aWŁĄCZONY" : "&cWYŁĄCZONY")));
                 }
+                case "stop", "prevent" -> {
+                    antiCheat.setPreventEnabled(!antiCheat.isPreventEnabled());
+                    sender.sendMessage(Text.cc("&8» &fStopowanie cheatów (AC): " + (antiCheat.isPreventEnabled() ? "&aWŁĄCZONE" : "&cWYŁĄCZONE")));
+                }
                 case "clear" -> {
                     antiCheat.clearAllAlerts();
                     sender.sendMessage(Text.cc("&8» &aWyczyszczono historię alertów AntiCheat."));
