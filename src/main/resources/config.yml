@@ -36,13 +36,6 @@ resource-pack:
   url: "https://raw.githubusercontent.com/heephpodloga/heephcode-smp-plugin/main/HeephCode-SMP-TXT.zip"
   sha1: "13740cef690a83d637463fd05fc54aa6595cfd4b"
 
-# --- EVENT SERWEROWY: ZRZUT SKARBCA (AIRDROP) ---
-airdrop:
-  enabled: true
-  interval-minutes: 45
-  min-players: 1
-  radius: 600
-
 # --- BLOKADA ELYTRA + MACE ---
 block-elytra-mace: true
 elytra-mace-swap-grace-ms: 3000

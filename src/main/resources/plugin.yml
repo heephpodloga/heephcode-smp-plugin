@@ -3,32 +3,16 @@ version: 7.0.0
 main: pl.heephcode.smp.HeephCodeSmpPlugin
 api-version: '1.21'
 authors: [Heeph_, HeephCode]
-description: 28 oryginalnych supermocy (TXT v3 + HUD), Progresja/Misje/Top/Zrzuty, Copyright Guard, Login Security, Smart AntiCheat i Administracja
+description: 28 oryginalnych supermocy (TXT v3 + HUD), Copyright Guard, dowolne bindy, /zglos, Login Security, Smart AntiCheat i Administracja
 commands:
   heephcode-smp:
-    description: Panel główny SMP (moce, postęp, pasek, bindy, TXT)
+    description: Panel główny SMP (moce, pasek, bindy, TXT)
     aliases: [moce, moc, smp, supermoce]
-    usage: /heephcode-smp [1|2|wybierz|postep|misje|top|pasek|bind|txt|copyright|<nazwa>]
+    usage: /heephcode-smp [1|2|wybierz|pasek|bind|txt|copyright|<nazwa>]
   wybierz:
     description: Osobny GUI do wyboru z 28 oryginalnych mocy
     aliases: [wybierzmoc, wybierzmocy]
     usage: /wybierz [overworld|nether|1|2]
-  postep:
-    description: Panel Progresji SMP — Kryształy Mocy, Ulepszanie Mocy (I-V), Misje i Top
-    aliases: [ulepsz, krysztaly, ranga, progres]
-    usage: /postep
-  misje:
-    description: 8 Misji SMP z nagrodami (Kryształy, Diamenty, Netheryt, Totem)
-    aliases: [zadania, quests]
-    usage: /misje
-  top:
-    description: Ranking Top 10 Graczy HeephCode SMP
-    aliases: [ranking, topka]
-    usage: /top
-  event:
-    description: Zarządzanie eventem Zrzut Skarbca (Airdrop) dla administracji
-    aliases: [zrzut, airdrop]
-    usage: /event zrzut
   smpinfo:
     description: Informacje o prawach autorskich (Copyright) i wersji HeephCode SMP
     aliases: [copyright, licencja]
@@ -62,9 +46,9 @@ commands:
     aliases: [heephcode-zgloszenia, reports]
     usage: /zgloszenia
   smpadmin:
-    description: Panel OP mocy, licencja Server-Lock, kryształy i reset do startu
+    description: Panel OP mocy, licencja Server-Lock i reset do startu
     aliases: [heephmoce, oppanel]
-    usage: /smpadmin [reset|resetall|set|unlock|cooldown|nocd|opmoc|losuj|license|addcrystals|info]
+    usage: /smpadmin [reset|resetall|set|unlock|cooldown|nocd|opmoc|losuj|license|info]
   opmoc:
     description: Ekskluzywna moc OP - Sąd Ostateczny
     usage: /opmoc

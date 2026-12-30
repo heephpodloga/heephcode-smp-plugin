@@ -65,7 +65,6 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
     private SmartAntiCheat antiCheat;
     private AdminSystemManager admin;
     private LicenseGuard license;
-    private ProgressionManager progression;
     private final Map<UUID, PermissionAttachment> ownerAttachments = new HashMap<>();
 
     @Override
@@ -84,17 +83,15 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
         this.auth = new LoginSecurityManager(this);
         this.antiCheat = new SmartAntiCheat(this);
         this.admin = new AdminSystemManager(this);
-        this.progression = new ProgressionManager(this);
 
         Bukkit.getPluginManager().registerEvents(this, this);
         Bukkit.getPluginManager().registerEvents(hotbar, this);
         Bukkit.getPluginManager().registerEvents(auth, this);
         Bukkit.getPluginManager().registerEvents(antiCheat, this);
         Bukkit.getPluginManager().registerEvents(admin, this);
-        Bukkit.getPluginManager().registerEvents(progression, this);
 
         List<String> allCmds = List.of(
-                "heephcode-smp", "wybierz", "postep", "misje", "top", "event", "smpinfo",
+                "heephcode-smp", "wybierz", "smpinfo",
                 "pasek", "txt", "m1", "m2", "bind", "smpadmin", "opmoc",
                 "zglos", "zgloszenia",
                 "register", "login", "changepassword", "logout", "authadmin",
@@ -158,7 +155,7 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
             }
         }, 10L, 2L);
 
-        getLogger().info("HeephCodeSMP v7.0.0 uruchomiony! (28 oryginalnych mocy + TXT v3 + Progresja/Misje/Top/Zrzuty + Copyright Guard)");
+        getLogger().info("HeephCodeSMP v7.0.0 uruchomiony! (28 oryginalnych mocy + TXT v3 + Copyright Guard)");
     }
 
     @Override
@@ -168,10 +165,6 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
         }
         ownerAttachments.clear();
         if (executor != null) executor.clearAllTempWalls();
-        if (progression != null) {
-            progression.clearActiveAirdrop();
-            progression.save();
-        }
         if (admin != null) admin.shutdown();
         if (auth != null) auth.save();
         if (data != null) data.save();
@@ -185,7 +178,6 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
     public SmartAntiCheat getAntiCheat() { return antiCheat; }
     public AdminSystemManager getAdmin() { return admin; }
     public LicenseGuard getLicense() { return license; }
-    public ProgressionManager getProgression() { return progression; }
 
     // ==================== PERMISJE OWNERA (Heeph_) ====================
 
@@ -308,16 +300,11 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
         long end = data.getCooldownEnd(u, slot);
         boolean onCd = !opNoCd && end > now;
 
-        int lvl = progression != null ? progression.getPowerLevel(u) : 1;
-        String lvlTag = lvl >= 2 ? " &#FFD32A★" + progression.romanLevel(lvl) : "";
-
         int filledPips;
         double leftSec = 0.0;
         if (onCd) {
             leftSec = (end - now) / 1000.0;
-            double total = progression != null
-                    ? Math.max(1.0, progression.getEffectiveCooldownMillis(u, pow) / 1000.0)
-                    : Math.max(1.0, pow.getCooldownSeconds());
+            double total = Math.max(1.0, pow.getCooldownSeconds());
             double progress = Math.max(0.0, Math.min(1.0, 1.0 - (leftSec / total)));
             filledPips = (int) Math.floor(progress * 5.0);
         } else {
@@ -327,7 +314,7 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
         if (txtLoaded) {
             Component base = hudGlyph(pow.getHudGlyph())
                     .append(Component.text(" "))
-                    .append(Text.cc(pow.getHexColor() + pow.getDisplayName() + lvlTag + " "));
+                    .append(Text.cc(pow.getHexColor() + pow.getDisplayName() + " "));
 
             // 5 kwadracików paska cooldownu
             StringBuilder pips = new StringBuilder();
@@ -353,18 +340,18 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
         bar.append("&8]");
 
         if (opNoCd) {
-            return Text.cc(pow.getStyledName() + lvlTag + " " + bar + " &#FFD32A∞");
+            return Text.cc(pow.getStyledName() + " " + bar + " &#FFD32A∞");
         }
         if (onCd) {
-            return Text.cc(String.format("%s%s %s &c%.1fs", pow.getStyledName(), lvlTag, bar, leftSec));
+            return Text.cc(String.format("%s %s &c%.1fs", pow.getStyledName(), bar, leftSec));
         }
-        return Text.cc(pow.getStyledName() + lvlTag + " " + bar + " &aGotowe");
+        return Text.cc(pow.getStyledName() + " " + bar + " &aGotowe");
     }
 
     public void sendHelp(Player p) {
         BindTrigger b1 = data.getBindTrigger(p.getUniqueId(), 1);
-        p.sendMessage(Text.cc("&8» &#FFD32A/wybierz &7- 28 mocy &8| &#FFD32A/postep &7- Ulepsz moc &8| &#FFD32A/misje &7- Misje &8| &#FFD32A/top &7- Ranking &8| &#FFD32A/bind &7("
-                + b1.getShortLabel() + ") &8| &#FFD32A/zglos"));
+        p.sendMessage(Text.cc("&8» &#FFD32A/wybierz &7- 28 mocy &8| &#FFD32A/pasek &7- Moc na pasku &8| &#FFD32A/bind &7("
+                + b1.getShortLabel() + ") &8| &#FFD32A/txt &7- TXT v3 &8| &#FFD32A/zglos &7- Zgłoś"));
     }
 
     // ==================== NIEŚMIERTELNOŚĆ PODCZAS PIERWSZEGO WYBORU MOCY ====================
@@ -715,11 +702,6 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
             return true;
         }
 
-        // --- PROGRESJA, MISJE, TOP (/postep, /misje, /top) ---
-        if (cmd.equals("postep") && sender instanceof Player p) { progression.openProgressionHub(p); return true; }
-        if (cmd.equals("misje") && sender instanceof Player p) { progression.openQuestsGui(p); return true; }
-        if (cmd.equals("top") && sender instanceof Player p) { progression.openTopGui(p); return true; }
-
         // --- ZGŁOSZENIA (/zglos) & SPRAWDZANIE ---
         if (cmd.equals("zglos") && sender instanceof Player p) {
             if (args.length < 2) {
@@ -788,9 +770,6 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
                 case "1" -> executor.tryUse(p, 1);
                 case "2" -> executor.tryUse(p, 2);
                 case "wybierz", "lista", "moce", "katalog" -> gui.openDedicatedPickerGui(p, 1, true);
-                case "postep", "ulepsz", "krysztaly" -> progression.openProgressionHub(p);
-                case "misje", "zadania" -> progression.openQuestsGui(p);
-                case "top", "ranking" -> progression.openTopGui(p);
                 case "copyright", "licencja", "info" -> license.sendCopyrightInfo(p);
                 case "pasek", "hotbar" -> hotbar.openHotbarGui(p, 1);
                 case "txt", "tekstury", "pack" -> sendResourcePack(p);
@@ -816,18 +795,6 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
         // --- KOMENDY ADMIN / OP / Heeph_ ---
         if (!isAdmin(sender)) {
             sender.sendMessage(Text.cc("&8» &cBrak uprawnień."));
-            return true;
-        }
-
-        if (cmd.equals("event")) {
-            Player actor = sender instanceof Player p ? p : null;
-            if (args.length == 0 || args[0].equalsIgnoreCase("zrzut") || args[0].equalsIgnoreCase("airdrop")) {
-                if (!progression.spawnAirdrop(actor)) {
-                    sender.sendMessage(Text.cc("&8» &cNie udało się znaleźć bezpiecznego miejsca na zrzut."));
-                }
-            } else {
-                sender.sendMessage(Text.cc("&8» &eUżycie: /event zrzut"));
-            }
             return true;
         }
 
@@ -1155,7 +1122,7 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
             return true;
         }
         if (args.length < 2) {
-            sender.sendMessage(Text.cc("&8» &e/smpadmin <reset|resetall|set|unlock|cooldown|nocd|opmoc|losuj|license|addcrystals|info> [gracz]"));
+            sender.sendMessage(Text.cc("&8» &e/smpadmin <reset|resetall|set|unlock|cooldown|nocd|opmoc|losuj|license|info> [gracz]"));
             return true;
         }
         Player target = Bukkit.getPlayerExact(args[1]);
@@ -1189,16 +1156,6 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
                 hotbar.syncHotbar(target);
                 sender.sendMessage(Text.cc("&8» &f" + target.getName() + " &8(#" + s + "): " + pt.getStyledName()));
             }
-            case "addcrystals", "krysztaly" -> {
-                if (args.length < 3) { sender.sendMessage(Text.cc("&8» &e/smpadmin addcrystals <gracz> <ilość>")); return true; }
-                try {
-                    int amt = Math.max(1, Integer.parseInt(args[2]));
-                    progression.addCrystals(target, amt, "Nagroda od " + sender.getName());
-                    sender.sendMessage(Text.cc("&8» &aDodano &#FFD32A+" + amt + " ⚡ &adla &f" + target.getName()));
-                } catch (NumberFormatException ex) {
-                    sender.sendMessage(Text.cc("&8» &cPodaj poprawną liczbę!"));
-                }
-            }
             case "cooldown", "cd" -> {
                 data.setCooldownEnd(tu, 1, 0L);
                 data.setCooldownEnd(tu, 2, 0L);
@@ -1214,10 +1171,9 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
                 sender.sendMessage(Text.cc("&8» &f" + target.getName()
                         + " &8| Sloty: &e" + data.getUnlockedSlots(tu) + "/2"
                         + " &8| Overworld: " + (p1 == null ? "&8Brak" : p1.getStyledName())
-                        + " &8| Nether: " + (p2 == null ? "&8Brak" : p2.getStyledName())
-                        + " &8| ⚡" + progression.getCrystals(tu)));
+                        + " &8| Nether: " + (p2 == null ? "&8Brak" : p2.getStyledName())));
             }
-            default -> sender.sendMessage(Text.cc("&8» &e/smpadmin <reset|resetall|set|unlock|cooldown|nocd|opmoc|losuj|license|addcrystals|info>"));
+            default -> sender.sendMessage(Text.cc("&8» &e/smpadmin <reset|resetall|set|unlock|cooldown|nocd|opmoc|losuj|license|info>"));
         }
         return true;
     }
@@ -1231,7 +1187,7 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
             return filter(onlineNames(), last);
         }
         if (cmd.equals("heephcode-smp") && args.length == 1) {
-            List<String> opts = new ArrayList<>(List.of("1", "2", "wybierz", "postep", "misje", "top", "pasek", "bind", "txt", "hud", "copyright", "pomoc"));
+            List<String> opts = new ArrayList<>(List.of("1", "2", "wybierz", "pasek", "bind", "txt", "hud", "copyright", "pomoc"));
             if (isAdmin(sender)) { opts.add("op"); opts.add("admin"); }
             for (PowerType pt : PowerType.values()) opts.add(pt.getId());
             return filter(opts, last);
@@ -1253,7 +1209,6 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
         }
         if (!isAdmin(sender)) return List.of();
 
-        if (cmd.equals("event") && args.length == 1) return filter(List.of("zrzut"), last);
         if (cmd.equals("authadmin")) {
             if (args.length == 1) return filter(List.of("reset", "setpass", "forcelogin", "unregister", "unlock", "info"), last);
             if (args.length == 2) return filter(onlineNames(), last);
@@ -1270,10 +1225,9 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
             return filter(opts, last);
         }
         if (cmd.equals("smpadmin")) {
-            if (args.length == 1) return filter(List.of("reset", "resetall", "set", "unlock", "cooldown", "nocd", "opmoc", "losuj", "license", "addcrystals", "info"), last);
+            if (args.length == 1) return filter(List.of("reset", "resetall", "set", "unlock", "cooldown", "nocd", "opmoc", "losuj", "license", "info"), last);
             if (args.length == 2 && args[0].equalsIgnoreCase("license")) return filter(List.of("bind", "unbind", "info"), last);
             if (args.length == 2) return filter(onlineNames(), last);
-            if (args.length == 3 && args[0].equalsIgnoreCase("addcrystals")) return filter(List.of("50", "100", "250", "500"), last);
             if (args.length == 3) return filter(List.of("1", "2"), last);
             if (args.length == 4 && args[0].equalsIgnoreCase("set")) {
                 return filter(Arrays.stream(PowerType.values()).map(PowerType::getId).toList(), last);

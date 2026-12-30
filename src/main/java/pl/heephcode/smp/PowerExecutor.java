@@ -87,20 +87,14 @@ public class PowerExecutor {
             if (plugin.getAntiCheat() != null) {
                 plugin.getAntiCheat().grantGrace(player.getUniqueId(), 5000L);
             }
-            if (plugin.getProgression() != null && !placingAnchorStage1) {
-                plugin.getProgression().onPowerUsed(player);
-            }
             if (!noCd) {
                 if (placingAnchorStage1) {
                     // 1. etap Kotwicy Astralnej: tylko 0.5s przerwy, żeby móc cofnąć się w dowolnym momencie przez 15s!
                     data.setCooldownEnd(player.getUniqueId(), slot, now + 500L);
                 } else {
-                    long cdMs = plugin.getProgression() != null
-                            ? plugin.getProgression().getEffectiveCooldownMillis(player.getUniqueId(), power)
-                            : power.getCooldownMillis();
-                    data.setCooldownEnd(player.getUniqueId(), slot, now + cdMs);
+                    data.setCooldownEnd(player.getUniqueId(), slot, now + power.getCooldownMillis());
                     if (plugin.getHotbar() != null) {
-                        plugin.getHotbar().applyVisualCooldown(player, slot, (int) Math.max(1, Math.round(cdMs / 1000.0)));
+                        plugin.getHotbar().applyVisualCooldown(player, slot, power.getCooldownSeconds());
                     }
                 }
             }

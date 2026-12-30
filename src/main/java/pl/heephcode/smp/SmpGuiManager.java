@@ -113,14 +113,6 @@ public class SmpGuiManager {
                 "&7Ustaw swoją moc na pasku (slot 1-9)!",
                 "&7Prawy klik = użycie mocy z ikoną TXT."));
 
-        int crystals = plugin.getProgression().getCrystals(u);
-        int lvl = plugin.getProgression().getPowerLevel(u);
-        inv.setItem(29, makeItem(Material.AMETHYST_SHARD, "&#2ED573&l★ Postęp, Misje & Ulepszenia", true,
-                "&7Ranga: " + plugin.getProgression().getRankName(u),
-                "&7Kryształy: &#FFD32A" + crystals + " ⚡ &8• &7Poziom Mocy: &#7DF9FF" + plugin.getProgression().romanLevel(lvl),
-                "&e▸ LPM: &fUlepsz Moc & Postęp (/postep)",
-                "&a▸ PPM: &fMisje SMP (/misje)"));
-
         inv.setItem(30, makeItem(bind1.getIcon(), "&#7DF9FF&l⌨ Bindy &8(/bind)", false,
                 "&7Overworld (#1): &e" + bind1.getShortLabel(),
                 unlocked >= 2 ? "&7Nether (#2): &e" + bind2.getShortLabel() : "&7Dowolny przycisk pod każdą moc!",
@@ -140,9 +132,12 @@ public class SmpGuiManager {
                     "&e▸ LPM: &fPanel OP Mocy (/smpadmin)",
                     "&b▸ PPM: &fPełna Administracja (/admin)"));
         } else {
-            inv.setItem(34, makeItem(Material.GOLD_INGOT, "&#FFD32A&l🏆 Ranking Top 10 &8(/top)", false,
-                    "&7Zobacz najlepszych graczy na serwerze!",
-                    "&8Pomoc: &e/wybierz /postep /misje /bind /zglos"));
+            inv.setItem(34, makeItem(Material.PAPER, "&f&lKomendy", false,
+                    "&e/wybierz &8- &7Wybór z 28 oryginalnych mocy",
+                    "&e/pasek &8- &7Moc na pasku (1-9)",
+                    "&e/bind &8- &7Bindy na każdy przycisk",
+                    "&e/txt &8- &7Tekstury mocy v3 + HUD",
+                    "&e/zglos <gracz> <powód> &8- &7Zgłoś gracza"));
         }
 
         inv.setItem(40, makeItem(Material.RED_STAINED_GLASS_PANE, "&c&lZamknij", false));
@@ -359,10 +354,6 @@ public class SmpGuiManager {
         inv.setItem(32, makeItem(Material.BELL, "&#FF4757&l⚠ Panel AntiCheat &8(/ac)", false,
                 "&7Podgląd alertów i stopowanie cheatów"));
 
-        inv.setItem(33, makeItem(Material.CHEST, "&#FF9FF3&l☄ Zrzut Skarbca &8(/event zrzut)", true,
-                "&7Natychmiast zrzuca Skarbiec z lootem",
-                "&7i koordynatami na czacie dla graczy!"));
-
         boolean locked = plugin.getConfig().getBoolean("license.server-lock", false);
         inv.setItem(34, makeItem(locked ? Material.IRON_DOOR : Material.OAK_DOOR,
                 "&#FFD32A&l🔒 Copyright Server-Lock: " + (locked ? "&aAKTYWNY" : "&eOFF"), locked,
@@ -440,11 +431,7 @@ public class SmpGuiManager {
                 }
 
                 if (slot == 28) { clickSound(p); plugin.getHotbar().openHotbarGui(p, 1); }
-                else if (slot == 29) {
-                    clickSound(p);
-                    if (e.isRightClick()) plugin.getProgression().openQuestsGui(p);
-                    else plugin.getProgression().openProgressionHub(p);
-                } else if (slot == 30) { clickSound(p); openBindsGui(p, 1); }
+                else if (slot == 30) { clickSound(p); openBindsGui(p, 1); }
                 else if (slot == 31) { p.closeInventory(); plugin.sendResourcePack(p); }
                 else if (slot == 32) {
                     boolean next = !data.isHudEnabled(u);
@@ -453,12 +440,13 @@ public class SmpGuiManager {
                     if (!next) p.sendActionBar(Component.empty());
                     openMainMenu(p);
                 } else if (slot == 34) {
-                    clickSound(p);
                     if (plugin.isAdmin(p)) {
+                        clickSound(p);
                         if (e.isRightClick()) plugin.getAdmin().openMainAdminGui(p);
                         else openOpPanel(p);
                     } else {
-                        plugin.getProgression().openTopGui(p);
+                        p.closeInventory();
+                        plugin.sendHelp(p);
                     }
                 } else if (slot == 40) {
                     p.closeInventory();
@@ -617,10 +605,6 @@ public class SmpGuiManager {
                     case 30 -> { clickSound(p); openOpPlayersGui(p); }
                     case 31 -> { clickSound(p); plugin.getAdmin().openMainAdminGui(p); }
                     case 32 -> { clickSound(p); plugin.getAntiCheat().openAcGui(p); }
-                    case 33 -> {
-                        p.closeInventory();
-                        plugin.getProgression().spawnAirdrop(p);
-                    }
                     case 34 -> {
                         boolean locked = plugin.getConfig().getBoolean("license.server-lock", false);
                         if (locked) plugin.getLicense().unbindServerLock(p);
