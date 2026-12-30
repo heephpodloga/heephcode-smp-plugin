@@ -348,7 +348,7 @@ public class AdminSystemManager implements Listener {
             p.sendMessage(Text.cc("&8» &cJesteś wyciszony! &7Pozostało: &e" + left));
             return;
         }
-        if (!chatEnabled && !p.hasPermission("heephcode.smp.admin")) {
+        if (!chatEnabled && !plugin.isAdmin(p)) {
             e.setCancelled(true);
             p.sendMessage(Text.cc("&8» &cCzat jest aktualnie wyłączony."));
         }
@@ -435,7 +435,7 @@ public class AdminSystemManager implements Listener {
         } else {
             vanished.add(u);
             for (Player other : Bukkit.getOnlinePlayers()) {
-                if (!other.hasPermission("heephcode.smp.admin")) other.hidePlayer(plugin, p);
+                if (!plugin.isAdmin(other)) other.hidePlayer(plugin, p);
             }
             nowOn = true;
         }
@@ -474,7 +474,7 @@ public class AdminSystemManager implements Listener {
     @EventHandler
     public void onJoinVanish(PlayerJoinEvent e) {
         Player p = e.getPlayer();
-        if (!p.hasPermission("heephcode.smp.admin")) {
+        if (!plugin.isAdmin(p)) {
             for (UUID v : vanished) {
                 Player admin = Bukkit.getPlayer(v);
                 if (admin != null && admin.isOnline()) p.hidePlayer(plugin, admin);
@@ -482,7 +482,7 @@ public class AdminSystemManager implements Listener {
         }
         if (vanished.contains(p.getUniqueId())) {
             for (Player other : Bukkit.getOnlinePlayers()) {
-                if (!other.hasPermission("heephcode.smp.admin")) other.hidePlayer(plugin, p);
+                if (!plugin.isAdmin(other)) other.hidePlayer(plugin, p);
             }
         }
     }
@@ -552,7 +552,7 @@ public class AdminSystemManager implements Listener {
     // ==================== GUI ADMINISTRACJI ====================
 
     public void openMainAdminGui(Player p) {
-        if (!p.hasPermission("heephcode.smp.admin")) return;
+        if (!plugin.isAdmin(p)) return;
         AdminHolder holder = new AdminHolder(AdminMenu.MAIN, null);
         Inventory inv = Bukkit.createInventory(holder, 54, Text.cc("&#FFD32A&l👑 ADMINISTRACJA &8▸ &fPanel Główny"));
         holder.setInventory(inv);
@@ -593,7 +593,7 @@ public class AdminSystemManager implements Listener {
     }
 
     public void openPlayersGui(Player p) {
-        if (!p.hasPermission("heephcode.smp.admin")) return;
+        if (!plugin.isAdmin(p)) return;
         AdminHolder holder = new AdminHolder(AdminMenu.PLAYERS, null);
         Inventory inv = Bukkit.createInventory(holder, 54, Text.cc("&#FFD32A&l👥 ADMINISTRACJA &8▸ &fWybierz Gracza"));
         holder.setInventory(inv);
@@ -626,7 +626,7 @@ public class AdminSystemManager implements Listener {
     }
 
     public void openTargetGui(Player p, Player target) {
-        if (!p.hasPermission("heephcode.smp.admin")) return;
+        if (!plugin.isAdmin(p)) return;
         AdminHolder holder = new AdminHolder(AdminMenu.TARGET, target.getUniqueId());
         Inventory inv = Bukkit.createInventory(holder, 54, Text.cc("&#FFD32A&l⚙ GRACZ &8▸ &f" + target.getName()));
         holder.setInventory(inv);
@@ -665,7 +665,7 @@ public class AdminSystemManager implements Listener {
     }
 
     public void openBansGui(Player p) {
-        if (!p.hasPermission("heephcode.smp.admin")) return;
+        if (!plugin.isAdmin(p)) return;
         AdminHolder holder = new AdminHolder(AdminMenu.BANS, null);
         Inventory inv = Bukkit.createInventory(holder, 54, Text.cc("&4&l⛔ PANEL BANÓW &8▸ &fKliknij = Unban"));
         holder.setInventory(inv);
@@ -721,7 +721,7 @@ public class AdminSystemManager implements Listener {
         if (!(e.getInventory().getHolder() instanceof AdminHolder holder)) return;
         e.setCancelled(true);
         if (e.getClickedInventory() != e.getInventory()) return;
-        if (!p.hasPermission("heephcode.smp.admin")) { p.closeInventory(); return; }
+        if (!plugin.isAdmin(p)) { p.closeInventory(); return; }
 
         int s = e.getSlot();
         switch (holder.getType()) {
@@ -815,8 +815,10 @@ public class AdminSystemManager implements Listener {
                     case 29 -> { plugin.getAuth().resetPlayerAuth(t.getName(), p); openTargetGui(p, t); }
                     case 31 -> {
                         plugin.getData().resetPlayerToStart(t.getUniqueId());
+                        plugin.getHotbar().syncHotbar(t);
                         p.sendMessage(Text.cc("&8» &aZresetowano &f" + t.getName() + " &ado punktu startu!"));
-                        t.sendMessage(Text.cc("&8» &eOP zresetował Twoje moce do punktu startu! Wybierz je w &f/moce&e."));
+                        t.sendMessage(Text.cc("&8» &eOP zresetował Twoje moce do punktu startu!"));
+                        plugin.getGui().openDedicatedPickerGui(t, 1, true);
                         openTargetGui(p, t);
                     }
                     case 33 -> { plugin.getGui().assignRandomPowers(t); p.sendMessage(Text.cc("&8» &dWylosowano moce dla &f" + t.getName())); }
@@ -851,7 +853,7 @@ public class AdminSystemManager implements Listener {
     public void clearChat(String byName) {
         Component blank = Component.text(" ");
         for (Player pl : Bukkit.getOnlinePlayers()) {
-            if (!pl.hasPermission("heephcode.smp.admin")) {
+            if (!plugin.isAdmin(pl)) {
                 for (int i = 0; i < 60; i++) pl.sendMessage(blank);
             }
         }
@@ -861,7 +863,7 @@ public class AdminSystemManager implements Listener {
     public void sendStaffChat(CommandSender sender, String message) {
         Component msg = Text.cc("&#FFD32A&l[STAFF] &f" + sender.getName() + "&8: &e" + message);
         for (Player op : Bukkit.getOnlinePlayers()) {
-            if (op.hasPermission("heephcode.smp.admin")) op.sendMessage(msg);
+            if (plugin.isAdmin(op)) op.sendMessage(msg);
         }
         Bukkit.getConsoleSender().sendMessage(msg);
     }

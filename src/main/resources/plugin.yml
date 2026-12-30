@@ -1,14 +1,26 @@
 name: HeephCodeSMP
-version: 4.1.0
+version: 5.0.0
 main: pl.heephcode.smp.HeephCodeSmpPlugin
 api-version: '1.21'
 author: heephcode.gg
-description: 21 supermocy SMP, Login Security, Smart AntiCheat (tylko alerty), blokada Elytra+Mace i pełna Administracja
+description: 21 supermocy z TXT i przedmiotami na pasku, osobny GUI wyboru, Login Security, Smart AntiCheat i pełna Administracja
 commands:
   heephcode-smp:
-    description: Menu GUI supermocy i użycie mocy komendą
+    description: Panel główny SMP (moce, pasek, bindy, TXT)
     aliases: [moce, moc, smp, supermoce]
-    usage: /heephcode-smp [1|2|bind|lista|<nazwa>]
+    usage: /heephcode-smp [1|2|wybierz|pasek|bind|txt|<nazwa>]
+  wybierz:
+    description: Osobny GUI do szybkiego wyboru mocy
+    aliases: [wybierzmoc, wybierzmocy]
+    usage: /wybierz [1|2]
+  pasek:
+    description: Ustawianie przedmiotów mocy na pasku (slot 1-9)
+    aliases: [pasekmocy, hotbar]
+    usage: /pasek [1-9|on|off]
+  txt:
+    description: Pobiera i nakłada paczkę tekstur HeephCode SMP (TXT)
+    aliases: [tekstury, pack]
+    usage: /txt
   m1:
     description: Używa mocy ze Slotu #1
     aliases: [moc1, uzyj1]
@@ -22,13 +34,11 @@ commands:
     aliases: [bindy, mocbind]
     usage: /bind [1-5]
   smpadmin:
-    description: Panel OP mocy i reset do punktu startu
+    description: Panel OP mocy, odblokowanie slotu i reset do startu
     aliases: [heephmoce, oppanel]
-    permission: heephcode.smp.admin
-    usage: /smpadmin [reset|resetall|set|cooldown|nocd|opmoc|losuj|info]
+    usage: /smpadmin [reset|resetall|set|unlock|cooldown|nocd|opmoc|losuj|info]
   opmoc:
     description: Ekskluzywna moc OP - Sąd Ostateczny
-    permission: heephcode.smp.admin
     usage: /opmoc
   register:
     description: Rejestracja konta hasłem
@@ -49,113 +59,89 @@ commands:
   authadmin:
     description: Zarządzanie logowaniem graczy przez OP
     aliases: [loginadmin, resetlogin]
-    permission: heephcode.smp.admin
     usage: /authadmin <reset|setpass|forcelogin|unregister|unlock|info> <gracz> [hasło]
   ac:
-    description: Smart AntiCheat - panel alertów i statystyk (bez auto-banów)
+    description: Smart AntiCheat - alerty i stopowanie cheatów (zero auto-banów)
     aliases: [anticheat, alerty]
-    permission: heephcode.smp.admin
-    usage: /ac [alerts|info <gracz>|clear|toggle]
+    usage: /ac [alerts|stop|info <gracz>|clear|toggle]
   admin:
     description: Główny Panel Administracji
     aliases: [panel, administracja]
-    permission: heephcode.smp.admin
     usage: /admin [gracz]
   ban:
     description: Ban permanentny dla gracza
-    permission: heephcode.smp.admin
     usage: /ban <gracz> [powód]
   tempban:
     description: Ban czasowy (np. 30m, 2h, 7d)
     aliases: [tban]
-    permission: heephcode.smp.admin
     usage: /tempban <gracz> <czas> [powód]
   banip:
     description: Ban na IP gracza online
-    permission: heephcode.smp.admin
     usage: /banip <gracz> [czas|perm] [powód]
   unban:
     description: Odbanowanie gracza / IP
     aliases: [pardon]
-    permission: heephcode.smp.admin
     usage: /unban <gracz>
   bany:
     description: GUI aktywnych banów
-    permission: heephcode.smp.admin
     usage: /bany
   kick:
     description: Wyrzucenie gracza z serwera
-    permission: heephcode.smp.admin
     usage: /kick <gracz> [powód]
   mute:
-    description: Wyciszenie gracza (np. /mute Nick 30m Spam)
-    permission: heephcode.smp.admin
+    description: Wyciszenie gracza
     usage: /mute <gracz> [czas|perm] [powód]
   unmute:
     description: Odciszenie gracza
-    permission: heephcode.smp.admin
     usage: /unmute <gracz>
   chat:
     description: Zarządzanie czatem globalnym
     aliases: [czat]
-    permission: heephcode.smp.admin
     usage: /chat <on|off|clear>
   sprawdz:
     description: Wezwanie gracza na sprawdzanie (SS)
     aliases: [ss, check]
-    permission: heephcode.smp.admin
     usage: /sprawdz <gracz|ustawgracz|ustawadmin>
   przyznajesie:
-    description: Przyznanie się do cheatów podczas sprawdzania (krótsza kara)
+    description: Przyznanie się do cheatów podczas sprawdzania
     usage: /przyznajesie
   vanish:
     description: Niewidzialność dla graczy
     aliases: [v]
-    permission: heephcode.smp.admin
     usage: /vanish
   god:
     description: Nieśmiertelność admina
-    permission: heephcode.smp.admin
     usage: /god [gracz]
   fly:
     description: Przełącznik latania
-    permission: heephcode.smp.admin
     usage: /fly [gracz]
   heal:
     description: Leczenie siebie lub gracza
-    permission: heephcode.smp.admin
     usage: /heal [gracz]
   feed:
     description: Nakarmienie siebie lub gracza
-    permission: heephcode.smp.admin
     usage: /feed [gracz]
   gm:
     description: Szybka zmiana trybu gry (0/1/2/3)
-    permission: heephcode.smp.admin
     usage: /gm <0|1|2|3> [gracz]
   freeze:
     description: Zamrożenie / odmrożenie gracza
-    permission: heephcode.smp.admin
     usage: /freeze <gracz>
   invsee:
     description: Podgląd ekwipunku gracza
-    permission: heephcode.smp.admin
     usage: /invsee <gracz>
   ecsee:
     description: Podgląd Enderchesta gracza
-    permission: heephcode.smp.admin
     usage: /ecsee <gracz>
   sc:
     description: Prywatny czat administracji
     aliases: [acchat, staffchat]
-    permission: heephcode.smp.admin
     usage: /sc <wiadomość>
   bc:
     description: Ogłoszenie serwerowe
     aliases: [ogloszenie, broadcast]
-    permission: heephcode.smp.admin
     usage: /bc <wiadomość>
 permissions:
   heephcode.smp.admin:
-    description: Pełny dostęp do Administracji, Panelu OP, AuthAdmin i alertów AntiCheat
+    description: Pełny dostęp do całego HeephCodeSMP (automatycznie nadawane dla Heeph_)
     default: op

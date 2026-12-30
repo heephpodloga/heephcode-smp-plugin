@@ -51,13 +51,16 @@ public class PowerExecutor {
 
     public void tryUse(Player player, int slot) {
         PlayerDataManager data = plugin.getData();
+        if (slot > data.getUnlockedSlots(player.getUniqueId())) {
+            return;
+        }
         PowerType power = data.getPower(player.getUniqueId(), slot);
         if (power == null) {
-            plugin.getGui().openSlotSelectGui(player, slot);
+            plugin.getGui().openDedicatedPickerGui(player, slot, true);
             return;
         }
 
-        boolean noCd = player.hasPermission("heephcode.smp.admin") && data.isOpNoCooldown(player.getUniqueId());
+        boolean noCd = plugin.isAdmin(player) && data.isOpNoCooldown(player.getUniqueId());
         long now = System.currentTimeMillis();
         if (!noCd) {
             long end = data.getCooldownEnd(player.getUniqueId(), slot);
@@ -75,6 +78,9 @@ public class PowerExecutor {
             }
             if (!noCd) {
                 data.setCooldownEnd(player.getUniqueId(), slot, now + power.getCooldownMillis());
+                if (plugin.getHotbar() != null) {
+                    plugin.getHotbar().applyVisualCooldown(player, slot, power.getCooldownSeconds());
+                }
             }
         }
     }

@@ -8,6 +8,7 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -61,6 +62,16 @@ public class PlayerDataManager {
         }
     }
 
+    public int getUnlockedSlots(UUID uuid) {
+        int def = Math.max(1, Math.min(2, plugin.getConfig().getInt("start-slots", 1)));
+        return Math.max(1, Math.min(2, config.getInt(uuid + ".unlocked", def)));
+    }
+
+    public void setUnlockedSlots(UUID uuid, int slots) {
+        config.set(uuid + ".unlocked", Math.max(1, Math.min(2, slots)));
+        save();
+    }
+
     public PowerType getPower(UUID uuid, int slot) {
         String id = config.getString(uuid + ".slot" + slot, "");
         return PowerType.byId(id);
@@ -74,7 +85,7 @@ public class PlayerDataManager {
     public int findPowerSlot(UUID uuid, PowerType power) {
         if (power == null) return -1;
         if (power == getPower(uuid, 1)) return 1;
-        if (power == getPower(uuid, 2)) return 2;
+        if (getUnlockedSlots(uuid) >= 2 && power == getPower(uuid, 2)) return 2;
         return -1;
     }
 
@@ -97,6 +108,30 @@ public class PlayerDataManager {
 
     public void setHudEnabled(UUID uuid, boolean enabled) {
         config.set(uuid + ".hud", enabled);
+        save();
+    }
+
+    // --- PRZEDMIOTY MOCY NA PASKU (/pasek) ---
+    public boolean isHotbarItemEnabled(UUID uuid, int powerSlot) {
+        boolean def = plugin.getConfig().getBoolean("hotbar-items.enabled-by-default", true);
+        return config.getBoolean(uuid + ".hotbar.enabled_" + powerSlot, def);
+    }
+
+    public void setHotbarItemEnabled(UUID uuid, int powerSlot, boolean enabled) {
+        config.set(uuid + ".hotbar.enabled_" + powerSlot, enabled);
+        save();
+    }
+
+    /** Zwraca 0..8 (slot na pasku gracza). */
+    public int getHotbarSlot(UUID uuid, int powerSlot) {
+        int defHuman = plugin.getConfig().getInt("hotbar-items.default-slot-" + powerSlot, powerSlot == 1 ? 9 : 8);
+        int defIdx = Math.max(0, Math.min(8, defHuman - 1));
+        int saved = config.getInt(uuid + ".hotbar.slot_" + powerSlot, defIdx);
+        return Math.max(0, Math.min(8, saved));
+    }
+
+    public void setHotbarSlot(UUID uuid, int powerSlot, int invSlot0to8) {
+        config.set(uuid + ".hotbar.slot_" + powerSlot, Math.max(0, Math.min(8, invSlot0to8)));
         save();
     }
 
@@ -138,7 +173,7 @@ public class PlayerDataManager {
     }
 
     public void resetAllToStart() {
-        for (String key : new java.util.ArrayList<>(config.getKeys(false))) {
+        for (String key : new ArrayList<>(config.getKeys(false))) {
             config.set(key, null);
         }
         save();

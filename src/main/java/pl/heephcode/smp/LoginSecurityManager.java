@@ -304,7 +304,7 @@ public class LoginSecurityManager implements Listener {
         // Limit kont na jedno IP
         String ip = getIp(p);
         int maxPerIp = plugin.getConfig().getInt("auth.max-accounts-per-ip", 3);
-        if (maxPerIp > 0 && !p.hasPermission("heephcode.smp.admin")) {
+        if (maxPerIp > 0 && !plugin.isAdmin(p)) {
             int count = countAccountsForIp(ip);
             if (count >= maxPerIp) {
                 p.sendMessage(Text.cc("&8» &cOsiągnięto limit kont (" + maxPerIp + ") dla Twojego adresu IP!"));
@@ -402,18 +402,21 @@ public class LoginSecurityManager implements Listener {
         Text.title(p, title, subtitle, 150, 1500, 350);
         p.sendMessage(Text.cc("&8» &aZalogowano pomyślnie!"));
 
-        // Po zalogowaniu: jeśli gracz nie ma jeszcze wybranej mocy #1, otwórz łatwe GUI mocy
+        // Po zalogowaniu: zsynchronizuj pasek mocy lub otwórz osobny GUI wyboru mocy (wybiera -> zamyka -> gra!)
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
-            if (p.isOnline() && isAuthenticated(p) && plugin.getData().getPower(p.getUniqueId(), 1) == null) {
-                plugin.getGui().openSlotSelectGui(p, 1);
+            if (!p.isOnline() || !isAuthenticated(p)) return;
+            if (plugin.getData().getPower(p.getUniqueId(), 1) == null) {
+                plugin.getGui().openDedicatedPickerGui(p, 1, true);
+            } else {
+                plugin.getHotbar().syncHotbar(p);
             }
-        }, 15L);
+        }, 12L);
     }
 
     // ==================== KOMENDY OP (/authadmin) ====================
 
     public void handleAuthAdmin(CommandSender sender, String[] args) {
-        if (!sender.hasPermission("heephcode.smp.admin")) {
+        if (!plugin.isAdmin(sender)) {
             sender.sendMessage(Text.cc("&8» &cBrak uprawnień."));
             return;
         }
@@ -563,7 +566,7 @@ public class LoginSecurityManager implements Listener {
     private void notifyOps(String msg) {
         Bukkit.getScheduler().runTask(plugin, () -> {
             for (Player op : Bukkit.getOnlinePlayers()) {
-                if (op.hasPermission("heephcode.smp.admin")) {
+                if (plugin.isAdmin(op)) {
                     op.sendMessage(Text.cc(msg));
                 }
             }

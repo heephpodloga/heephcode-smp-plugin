@@ -1,11 +1,38 @@
 # ==========================================
-# Konfiguracja HeephCodeSMP v4.0.0
+# Konfiguracja HeephCodeSMP v5.0.0
 # ==========================================
 
-# --- MOCE I BINDY ---
+# Gracze z automatycznym pełnym dostępem do całego pluginu (nawet bez /op)
+owners:
+  - "Heeph_"
+
+# --- MOCE, SLOTY I BINDY ---
+# Ile slotów ma nowy gracz na starcie (1 = drugi slot ukryty aż do odblokowania!)
+start-slots: 1
+# Czy wejście do Netheru automatycznie odblokowuje Slot #2
+nether-unlocks-slot2: true
+# Czy gracze mogą zmieniać moce w GUI /wybierz
 allow-power-switch: true
 default-bind-mode: f_2shift
 double-shift-window-ms: 400
+
+# --- PRZEDMIOTY MOCY NA PASKU (/pasek) ---
+hotbar-items:
+  # Czy nowy gracz ma domyślnie przedmiot mocy na pasku (prawy klik = użyj mocy!)
+  enabled-by-default: true
+  # Domyślny slot na pasku dla Mocy #1 (1-9, domyślnie 9 = skrajny prawy)
+  default-slot-1: 9
+  # Domyślny slot na pasku dla Mocy #2 (1-9, domyślnie 8)
+  default-slot-2: 8
+
+# --- PACZKA TEKSTUR (TXT MOCY) ---
+resource-pack:
+  # Czy automatycznie proponować graczom pobranie TXT przy wejściu
+  auto-send: true
+  # Czy ikony mocy w GUI i na pasku mają używać customowych tekstur z TXT
+  use-custom-textures: true
+  url: "https://raw.githubusercontent.com/heephpodloga/heephcode-smp-plugin/main/HeephCode-SMP-TXT.zip"
+  sha1: "0e04288ba3e9bddbc03d45e0b7858e26928230e3"
 
 # --- BLOKADA ELYTRA + MACE ---
 block-elytra-mace: true
@@ -14,37 +41,23 @@ elytra-mace-swap-grace-ms: 3000
 # --- LOGIN SECURITY ---
 auth:
   enabled: true
-  # Czas (w sekundach) na zalogowanie się po wejściu
   login-timeout-seconds: 60
-  # Maksymalna liczba błędnych haseł zanim nastąpi chwilowa blokada (ochrona brute-force)
   max-failed-attempts: 5
-  # Czas blokady (w sekundach) po przekroczeniu błędnych haseł
   lockout-seconds: 180
-  # Maksymalna liczba kont z jednego IP (0 = bez limitu)
   max-accounts-per-ip: 3
-  # Minimalna długość hasła
   min-password-length: 4
 
 # --- SMART ANTICHEAT (ALERTY DO OP + STOPOWANIE CHEATÓW — ZERO AUTO-BANÓW!) ---
 anticheat:
   enabled: true
-  # Czy AntiCheat ma aktywnie stopować cheaty (anulować nadmiarowe bloki/hity, cofać Fly/Speed) — nigdy nie banuje!
   prevent-cheats: true
-  # Minimalny odstęp (ms) między kolejnymi alertami tej samej kategorii dla jednego gracza
   alert-cooldown-ms: 4000
-  # Próg bloków/s dla twardych bloków (bez Eff V + Haste II)
   hard-blocks-per-sec-base: 12
-  # Próg bloków/s dla twardych bloków (z Eff V + Haste II — fizyczny limit 20 TPS + zapas)
   hard-blocks-per-sec-max: 24
-  # Próg wszystkich bloków/s (nawet miękkich)
   total-blocks-per-sec-max: 28
-  # Próg stawiania bloków/s (FastPlace)
   place-blocks-per-sec-max: 15
-  # Próg CPS (AutoClicker)
   max-cps: 20
-  # Próg dystansu uderzenia od hitboxa (Reach)
   max-reach: 3.45
-  # Próg rud diamentów / ancient debris w ciągu 3 minut (X-Ray alert)
   xray-diamonds-3min: 16
   xray-debris-3min: 8
 

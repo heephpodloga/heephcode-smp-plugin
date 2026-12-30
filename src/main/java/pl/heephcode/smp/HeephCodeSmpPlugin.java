@@ -6,6 +6,7 @@ import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
+import org.bukkit.World;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
@@ -34,13 +35,17 @@ import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.event.player.PlayerToggleSneakEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.permissions.PermissionAttachment;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 
 public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompleter {
@@ -48,9 +53,11 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
     private PlayerDataManager data;
     private PowerExecutor executor;
     private SmpGuiManager gui;
+    private HotbarPowerManager hotbar;
     private LoginSecurityManager auth;
     private SmartAntiCheat antiCheat;
     private AdminSystemManager admin;
+    private final Map<UUID, PermissionAttachment> ownerAttachments = new HashMap<>();
 
     @Override
     public void onEnable() {
@@ -58,17 +65,20 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
         this.data = new PlayerDataManager(this);
         this.executor = new PowerExecutor(this);
         this.gui = new SmpGuiManager(this);
+        this.hotbar = new HotbarPowerManager(this);
         this.auth = new LoginSecurityManager(this);
         this.antiCheat = new SmartAntiCheat(this);
         this.admin = new AdminSystemManager(this);
 
         Bukkit.getPluginManager().registerEvents(this, this);
+        Bukkit.getPluginManager().registerEvents(hotbar, this);
         Bukkit.getPluginManager().registerEvents(auth, this);
         Bukkit.getPluginManager().registerEvents(antiCheat, this);
         Bukkit.getPluginManager().registerEvents(admin, this);
 
         List<String> allCmds = List.of(
-                "heephcode-smp", "m1", "m2", "bind", "smpadmin", "opmoc",
+                "heephcode-smp", "wybierz", "pasek", "txt",
+                "m1", "m2", "bind", "smpadmin", "opmoc",
                 "register", "login", "changepassword", "logout", "authadmin",
                 "ac", "admin", "ban", "tempban", "banip", "unban", "bany",
                 "kick", "mute", "unmute", "chat", "sprawdz", "przyznajesie",
@@ -83,7 +93,12 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
             }
         }
 
-        // Prosty HUD (ActionBar): Moc + Czas odnowienia co 0.5s
+        // Nadaj uprawnienia dla online właścicieli (np. po /reload)
+        for (Player pl : Bukkit.getOnlinePlayers()) {
+            grantOwnerPermsIfNeeded(pl);
+        }
+
+        // Prosty HUD na dole: pokazuje TYLKO odblokowane i wybrane moce (nigdy nie pisze /moc2 jeśli nie odblokowane!)
         Bukkit.getScheduler().runTaskTimer(this, () -> {
             long now = System.currentTimeMillis();
             for (Player p : Bukkit.getOnlinePlayers()) {
@@ -97,13 +112,14 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
                     }
                 }
                 if (!data.isHudEnabled(p.getUniqueId())) continue;
-                String s1 = formatSimpleHud(p, 1, now);
-                String s2 = formatSimpleHud(p, 2, now);
-                p.sendActionBar(Text.cc(s1 + "   &8|   " + s2));
+                String hudLine = buildCleanBottomHud(p, now);
+                if (!hudLine.isEmpty()) {
+                    p.sendActionBar(Text.cc(hudLine));
+                }
             }
         }, 20L, 10L);
 
-        // Historia pozycji co 1s (dla Cofniecia Czasu)
+        // Historia pozycji co 1s (dla Cofnięcia Czasu)
         Bukkit.getScheduler().runTaskTimer(this, () -> {
             for (Player p : Bukkit.getOnlinePlayers()) {
                 if (auth.isAuthenticated(p)) {
@@ -112,7 +128,7 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
             }
         }, 20L, 20L);
 
-        // Detekcja ladowania dla Skoku Tytana (METEOR) co 2 ticki
+        // Detekcja lądowania dla Skoku Tytana (METEOR) co 2 ticki
         Bukkit.getScheduler().runTaskTimer(this, () -> {
             long now = System.currentTimeMillis();
             for (Player p : Bukkit.getOnlinePlayers()) {
@@ -124,11 +140,15 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
             }
         }, 10L, 2L);
 
-        getLogger().info("HeephCodeSMP v4.0.0 uruchomiony! (21 mocy, Login Security, Smart AntiCheat, Elytra+Mace, Pełna Administracja)");
+        getLogger().info("HeephCodeSMP v5.0.0 uruchomiony! (21 mocy + TXT + Pasek /pasek + /wybierz + Heeph_ perms + Login + SmartAC + Admin)");
     }
 
     @Override
     public void onDisable() {
+        for (PermissionAttachment att : ownerAttachments.values()) {
+            try { att.remove(); } catch (Exception ignored) {}
+        }
+        ownerAttachments.clear();
         if (executor != null) executor.clearAllTempWalls();
         if (admin != null) admin.shutdown();
         if (auth != null) auth.save();
@@ -138,9 +158,41 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
     public PlayerDataManager getData() { return data; }
     public PowerExecutor getExecutor() { return executor; }
     public SmpGuiManager getGui() { return gui; }
+    public HotbarPowerManager getHotbar() { return hotbar; }
     public LoginSecurityManager getAuth() { return auth; }
     public SmartAntiCheat getAntiCheat() { return antiCheat; }
     public AdminSystemManager getAdmin() { return admin; }
+
+    // ==================== PERMISJE OWNERA (Heeph_) ====================
+
+    public boolean isOwnerName(String name) {
+        if (name == null || name.isBlank()) return false;
+        if (name.equalsIgnoreCase("Heeph_")) return true;
+        for (String o : getConfig().getStringList("owners")) {
+            if (o != null && o.equalsIgnoreCase(name)) return true;
+        }
+        return false;
+    }
+
+    public boolean isAdmin(CommandSender sender) {
+        if (sender == null) return false;
+        if (sender.isOp() || sender.hasPermission("heephcode.smp.admin")) return true;
+        return sender instanceof Player p && isOwnerName(p.getName());
+    }
+
+    private void grantOwnerPermsIfNeeded(Player p) {
+        if (!isOwnerName(p.getName())) return;
+        PermissionAttachment old = ownerAttachments.remove(p.getUniqueId());
+        if (old != null) {
+            try { old.remove(); } catch (Exception ignored) {}
+        }
+        PermissionAttachment att = p.addAttachment(this);
+        att.setPermission("heephcode.smp.admin", true);
+        att.setPermission("heephcode.smp.*", true);
+        ownerAttachments.put(p.getUniqueId(), att);
+    }
+
+    // ==================== USTAWIENIA I RESOURCE PACK (TXT) ====================
 
     public boolean isSwitchAllowed() {
         return getConfig().getBoolean("allow-power-switch", true);
@@ -150,17 +202,59 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
         return getConfig().getBoolean("block-elytra-mace", true);
     }
 
-    private String formatSimpleHud(Player p, int slot, long now) {
-        UUID uuid = p.getUniqueId();
-        PowerType pow = data.getPower(uuid, slot);
-        if (pow == null) {
-            return "&7#" + slot + " &8• &f/moce";
+    public boolean useCustomTextures() {
+        return getConfig().getBoolean("resource-pack.use-custom-textures", true);
+    }
+
+    public void sendResourcePack(Player p) {
+        String url = getConfig().getString("resource-pack.url", "");
+        String sha1Hex = getConfig().getString("resource-pack.sha1", "");
+        if (url == null || url.isBlank()) {
+            p.sendMessage(Text.cc("&8» &cBrak skonfigurowanego linku TXT w config.yml."));
+            return;
         }
-        boolean noCd = p.hasPermission("heephcode.smp.admin") && data.isOpNoCooldown(uuid);
-        if (noCd) {
+        byte[] hash = hexToBytes(sha1Hex);
+        UUID packId = UUID.nameUUIDFromBytes(url.getBytes(StandardCharsets.UTF_8));
+        p.addResourcePack(packId, url, hash, "HeephCode SMP TXT - Tekstury 21 Mocy", false);
+        p.sendMessage(Text.cc("&8» &#FFD32A🎨 Wysłano paczkę tekstur (TXT) z ikonami 21 mocy!"));
+    }
+
+    private byte[] hexToBytes(String hex) {
+        if (hex == null || hex.length() != 40) return null;
+        try {
+            byte[] out = new byte[20];
+            for (int i = 0; i < 20; i++) {
+                out[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
+            }
+            return out;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    // ==================== PROSTY HUD (ZERO /moc2 GDY NIEODBLOKOWANE!) ====================
+
+    private String buildCleanBottomHud(Player p, long now) {
+        UUID u = p.getUniqueId();
+        int unlocked = data.getUnlockedSlots(u);
+        PowerType p1 = data.getPower(u, 1);
+        PowerType p2 = unlocked >= 2 ? data.getPower(u, 2) : null;
+
+        String s1 = p1 != null ? formatOnePowerHud(p, p1, 1, now) : "";
+        String s2 = p2 != null ? formatOnePowerHud(p, p2, 2, now) : "";
+
+        if (!s1.isEmpty() && !s2.isEmpty()) return s1 + "   &8|   " + s2;
+        if (!s1.isEmpty()) return s1;
+        if (!s2.isEmpty()) return s2;
+        return "";
+    }
+
+    private String formatOnePowerHud(Player p, PowerType pow, int slot, long now) {
+        UUID u = p.getUniqueId();
+        if (isAdmin(p) && data.isOpNoCooldown(u)) {
             return pow.getStyledName() + " &8• &#FFD32A∞";
         }
-        long end = data.getCooldownEnd(uuid, slot);
+        long end = data.getCooldownEnd(u, slot);
         if (end > now) {
             double left = (end - now) / 1000.0;
             return String.format("%s &8• &c%.1fs", pow.getStyledName(), left);
@@ -170,8 +264,8 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
 
     public void sendHelp(Player p) {
         BindMode bm = data.getBindMode(p.getUniqueId());
-        p.sendMessage(Text.cc("&8» &#FFD32A/moce &7- Menu &8| &#FFD32A/m1 &8/ &#FFD32A/m2 &7- Moce &8| &#FFD32A/bind &7- Bindy (&f"
-                + bm.getSlot1Short() + " / " + bm.getSlot2Short() + "&7)"));
+        p.sendMessage(Text.cc("&8» &#FFD32A/wybierz &7- Wybór mocy &8| &#FFD32A/pasek &7- Moc na pasku &8| &#FFD32A/bind &7("
+                + bm.getSlot1Short() + ") &8| &#FFD32A/txt &7- Tekstury"));
     }
 
     // ==================== BLOKADA ELYTRA + MACE ====================
@@ -221,7 +315,6 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onCombatDamage(EntityDamageByEntityEvent e) {
-        // 1. Blokada ataku Mace + Elytra (również po hot-swapie Elytry w locie!)
         if (isElytraMaceBlocked() && e.getDamager() instanceof Player attacker) {
             ItemStack main = attacker.getInventory().getItemInMainHand();
             if (main != null && main.getType() == Material.MACE) {
@@ -237,7 +330,6 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
             }
         }
 
-        // 2. Lustro Mocy (REFLECT)
         if (e.getEntity() instanceof Player victim && data.isReflecting(victim.getUniqueId())) {
             if (e.getDamager() instanceof LivingEntity attacker && !attacker.equals(victim)) {
                 if (data.startReflectPass(victim.getUniqueId())) {
@@ -260,12 +352,24 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
     public void onJoin(PlayerJoinEvent e) {
         Player p = e.getPlayer();
         UUID u = p.getUniqueId();
+        grantOwnerPermsIfNeeded(p);
         data.recordLocation(u, p.getLocation());
-        // Jeśli Login Security jest wyłączony, otwieramy wybór mocy od razu po wejściu
+
+        // Auto-send paczki tekstur TXT (opcjonalne, nie wymusza kicka)
+        if (getConfig().getBoolean("resource-pack.auto-send", true)) {
+            Bukkit.getScheduler().runTaskLater(this, () -> {
+                if (p.isOnline()) sendResourcePack(p);
+            }, 10L);
+        }
+
+        // Jeśli Login Security wyłączony: dołącz -> wybierz moc -> zamyka GUI -> graj!
         if (!auth.isEnabled()) {
             Bukkit.getScheduler().runTaskLater(this, () -> {
-                if (p.isOnline() && data.getPower(u, 1) == null) {
-                    gui.openSlotSelectGui(p, 1);
+                if (!p.isOnline()) return;
+                if (data.getPower(u, 1) == null) {
+                    gui.openDedicatedPickerGui(p, 1, true);
+                } else {
+                    hotbar.syncHotbar(p);
                 }
             }, 20L);
         }
@@ -273,7 +377,12 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
 
     @EventHandler
     public void onQuit(PlayerQuitEvent e) {
-        data.clearTransient(e.getPlayer().getUniqueId());
+        UUID u = e.getPlayer().getUniqueId();
+        data.clearTransient(u);
+        PermissionAttachment att = ownerAttachments.remove(u);
+        if (att != null) {
+            try { att.remove(); } catch (Exception ignored) {}
+        }
     }
 
     @EventHandler
@@ -282,6 +391,18 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
         data.clearTransient(p.getUniqueId());
         data.recordLocation(p.getUniqueId(), p.getLocation());
         antiCheat.grantGrace(p.getUniqueId(), 3000L);
+
+        // Odblokowanie Slotu #2 po wejściu do Netheru (cicho wcześniej, powiadamia dopiero gdy faktycznie wejdzie!)
+        if (getConfig().getBoolean("nether-unlocks-slot2", true)
+                && p.getWorld().getEnvironment() == World.Environment.NETHER
+                && data.getUnlockedSlots(p.getUniqueId()) < 2) {
+            data.setUnlockedSlots(p.getUniqueId(), 2);
+            p.playSound(p.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 1.0f, 1.2f);
+            p.sendMessage(Text.cc("&8» &#FFD32AOdblokowano drugi slot mocy! Wybierz drugą moc."));
+            Bukkit.getScheduler().runTaskLater(this, () -> {
+                if (p.isOnline()) gui.openDedicatedPickerGui(p, 2, true);
+            }, 20L);
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGH)
@@ -299,19 +420,27 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
             }
         }
 
+        // Nie pozwól przerzucać przedmiotu mocy na drugą rękę, jeśli używamy F jako bindu
         BindMode mode = data.getBindMode(p.getUniqueId());
         boolean sneaking = p.isSneaking();
+        int unlocked = data.getUnlockedSlots(p.getUniqueId());
 
         switch (mode) {
             case F_DOUBLE_SHIFT -> {
                 if (!sneaking) {
                     e.setCancelled(true);
                     executor.tryUse(p, 1);
+                } else if (hotbar.isPowerItem(e.getMainHandItem()) || hotbar.isPowerItem(e.getOffHandItem())) {
+                    e.setCancelled(true);
                 }
             }
             case F_SHIFT_F -> {
                 e.setCancelled(true);
-                executor.tryUse(p, sneaking ? 2 : 1);
+                if (sneaking) {
+                    if (unlocked >= 2) executor.tryUse(p, 2);
+                } else {
+                    executor.tryUse(p, 1);
+                }
             }
             case CLASSIC_SHIFT_F_Q -> {
                 if (sneaking) {
@@ -319,7 +448,11 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
                     executor.tryUse(p, 1);
                 }
             }
-            default -> {}
+            default -> {
+                if (hotbar.isPowerItem(e.getMainHandItem()) || hotbar.isPowerItem(e.getOffHandItem())) {
+                    e.setCancelled(true);
+                }
+            }
         }
     }
 
@@ -328,8 +461,10 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
         Player p = e.getPlayer();
         if (!auth.isAuthenticated(p)) return;
         if (data.getBindMode(p.getUniqueId()) == BindMode.CLASSIC_SHIFT_F_Q && p.isSneaking()) {
-            e.setCancelled(true);
-            executor.tryUse(p, 2);
+            if (data.getUnlockedSlots(p.getUniqueId()) >= 2) {
+                e.setCancelled(true);
+                executor.tryUse(p, 2);
+            }
         }
     }
 
@@ -338,6 +473,7 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
         if (!e.isSneaking()) return;
         Player p = e.getPlayer();
         if (!auth.isAuthenticated(p)) return;
+        if (data.getUnlockedSlots(p.getUniqueId()) < 2) return;
         BindMode mode = data.getBindMode(p.getUniqueId());
         if (mode != BindMode.F_DOUBLE_SHIFT && mode != BindMode.SHIFT_RMB_DOUBLE_SHIFT) return;
 
@@ -356,6 +492,7 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
         if (data.getBindMode(p.getUniqueId()) != BindMode.SHIFT_RMB_DOUBLE_SHIFT) return;
 
         ItemStack item = p.getInventory().getItemInMainHand();
+        if (hotbar.isPowerItem(item)) return;
         if (isUsableRightClickItem(item)) return;
 
         if (data.canTriggerInteract(p.getUniqueId(), System.currentTimeMillis())) {
@@ -378,9 +515,7 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
     @EventHandler
     public void onFallDamage(EntityDamageEvent e) {
         if (e.getEntity() instanceof Player p && e.getCause() == EntityDamageEvent.DamageCause.FALL) {
-            if (data.hasFallImmunity(p.getUniqueId())) {
-                e.setCancelled(true);
-            }
+            if (data.hasFallImmunity(p.getUniqueId())) e.setCancelled(true);
             if (data.isMeteorSlamReady(p.getUniqueId(), System.currentTimeMillis())) {
                 e.setCancelled(true);
                 executor.triggerMeteorSlam(p);
@@ -390,9 +525,7 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
 
     @EventHandler
     public void onTempWallBreak(BlockBreakEvent e) {
-        if (data.getTempWallBlocks().remove(e.getBlock())) {
-            e.setDropItems(false);
-        }
+        if (data.getTempWallBlocks().remove(e.getBlock())) e.setDropItems(false);
     }
 
     @EventHandler
@@ -439,8 +572,50 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
         if (cmd.equals("logout") && sender instanceof Player p) { auth.handleLogout(p); return true; }
         if (cmd.equals("authadmin")) { auth.handleAuthAdmin(sender, args); return true; }
 
-        // --- SPRAWDZANIE: PRZYZNANIE SIE ---
+        // --- SPRAWDZANIE ---
         if (cmd.equals("przyznajesie") && sender instanceof Player p) { admin.handleConfess(p); return true; }
+
+        // --- OSOBNY GUI WYBORU MOCY (/wybierz) ---
+        if (cmd.equals("wybierz") && sender instanceof Player p) {
+            int s = (args.length >= 1) ? parseSlot(args[0]) : 1;
+            gui.openDedicatedPickerGui(p, s, true);
+            return true;
+        }
+
+        // --- PASEK MOCY (/pasek) ---
+        if (cmd.equals("pasek") && sender instanceof Player p) {
+            if (args.length == 0) {
+                hotbar.openHotbarGui(p, 1);
+                return true;
+            }
+            String a = args[0].toLowerCase(Locale.ROOT);
+            if (a.equals("on") || a.equals("off")) {
+                boolean on = a.equals("on");
+                data.setHotbarItemEnabled(p.getUniqueId(), 1, on);
+                if (data.getUnlockedSlots(p.getUniqueId()) >= 2) data.setHotbarItemEnabled(p.getUniqueId(), 2, on);
+                hotbar.syncHotbar(p);
+                p.sendMessage(Text.cc("&8» &fPrzedmiot mocy na pasku: " + (on ? "&aWŁĄCZONY" : "&cWYŁĄCZONY")));
+                return true;
+            }
+            try {
+                int num = Integer.parseInt(a);
+                if (num >= 1 && num <= 9) {
+                    data.setHotbarItemEnabled(p.getUniqueId(), 1, true);
+                    data.setHotbarSlot(p.getUniqueId(), 1, num - 1);
+                    hotbar.syncHotbar(p);
+                    p.sendMessage(Text.cc("&8» &aUstawiono moc na slocie paska &e#" + num + "&a!"));
+                    return true;
+                }
+            } catch (NumberFormatException ignored) {}
+            hotbar.openHotbarGui(p, 1);
+            return true;
+        }
+
+        // --- PACZKA TEKSTUR (/txt) ---
+        if (cmd.equals("txt") && sender instanceof Player p) {
+            sendResourcePack(p);
+            return true;
+        }
 
         // --- MOCE I BINDY ---
         if (cmd.equals("m1") && sender instanceof Player p) { executor.tryUse(p, 1); return true; }
@@ -451,7 +626,7 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
             if (picked == null) { p.sendMessage(Text.cc("&8» &7Użycie: &e/bind &7lub &e/bind <1-5>")); return true; }
             data.setBindMode(p.getUniqueId(), picked);
             p.playSound(p.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.9f, 1.3f);
-            p.sendMessage(Text.cc("&8» &fBindy: &a" + picked.getDisplayName() + " &8(" + picked.getSlot1Short() + " / " + picked.getSlot2Short() + ")"));
+            p.sendMessage(Text.cc("&8» &fBindy: &a" + picked.getDisplayName()));
             return true;
         }
         if (cmd.equals("heephcode-smp") && sender instanceof Player p) {
@@ -460,16 +635,18 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
             switch (sub) {
                 case "1" -> executor.tryUse(p, 1);
                 case "2" -> executor.tryUse(p, 2);
+                case "wybierz", "lista", "moce", "katalog" -> gui.openDedicatedPickerGui(p, 1, true);
+                case "pasek", "hotbar" -> hotbar.openHotbarGui(p, 1);
+                case "txt", "tekstury", "pack" -> sendResourcePack(p);
                 case "bind", "bindy" -> gui.openBindsGui(p);
-                case "lista", "moce", "katalog" -> gui.openCatalogGui(p);
                 case "pomoc", "help" -> sendHelp(p);
-                case "op" -> { if (p.hasPermission("heephcode.smp.admin")) gui.openOpPanel(p); else gui.openMainMenu(p); }
-                case "admin" -> { if (p.hasPermission("heephcode.smp.admin")) admin.openMainAdminGui(p); else gui.openMainMenu(p); }
+                case "op" -> { if (isAdmin(p)) gui.openOpPanel(p); else gui.openMainMenu(p); }
+                case "admin" -> { if (isAdmin(p)) admin.openMainAdminGui(p); else gui.openMainMenu(p); }
                 case "hud" -> {
                     boolean next = !data.isHudEnabled(p.getUniqueId());
                     data.setHudEnabled(p.getUniqueId(), next);
                     if (!next) p.sendActionBar(Component.empty());
-                    p.sendMessage(Text.cc("&8» &fHUD: " + (next ? "&aWŁĄCZONY" : "&cWYŁĄCZONY")));
+                    p.sendMessage(Text.cc("&8» &fHUD: " + (next ? "&aON" : "&cOFF")));
                 }
                 default -> {
                     PowerType byName = PowerType.byId(sub);
@@ -480,44 +657,40 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
             return true;
         }
 
-        // --- KOMENDY TYLKO DLA OP / ADMIN ---
-        if (!sender.hasPermission("heephcode.smp.admin")) {
+        // --- KOMENDY ADMIN / OP / Heeph_ ---
+        if (!isAdmin(sender)) {
             sender.sendMessage(Text.cc("&8» &cBrak uprawnień."));
             return true;
         }
 
-        if (cmd.equals("opmoc") && sender instanceof Player p) {
-            executor.executeOpUltimate(p);
-            return true;
-        }
+        if (cmd.equals("opmoc") && sender instanceof Player p) { executor.executeOpUltimate(p); return true; }
 
         if (cmd.equals("ac")) {
             if (args.length == 0) {
                 if (sender instanceof Player p) antiCheat.openAcGui(p);
-                else sender.sendMessage("Uzycie: /ac <toggle|clear|info <gracz>>");
                 return true;
             }
             switch (args[0].toLowerCase(Locale.ROOT)) {
                 case "alerts" -> {
                     if (sender instanceof Player p) {
                         boolean on = antiCheat.toggleOpAlerts(p.getUniqueId());
-                        p.sendMessage(Text.cc("&8» &fAlerty AntiCheat: " + (on ? "&aWŁĄCZONE" : "&cWYCISZONE")));
+                        p.sendMessage(Text.cc("&8» &fAlerty AntiCheat: " + (on ? "&aON" : "&cOFF")));
                     }
                 }
                 case "toggle" -> {
                     antiCheat.setEnabled(!antiCheat.isEnabled());
-                    sender.sendMessage(Text.cc("&8» &fSmart AntiCheat: " + (antiCheat.isEnabled() ? "&aWŁĄCZONY" : "&cWYŁĄCZONY")));
+                    sender.sendMessage(Text.cc("&8» &fSmart AntiCheat: " + (antiCheat.isEnabled() ? "&aON" : "&cOFF")));
                 }
                 case "stop", "prevent" -> {
                     antiCheat.setPreventEnabled(!antiCheat.isPreventEnabled());
-                    sender.sendMessage(Text.cc("&8» &fStopowanie cheatów (AC): " + (antiCheat.isPreventEnabled() ? "&aWŁĄCZONE" : "&cWYŁĄCZONE")));
+                    sender.sendMessage(Text.cc("&8» &fStopowanie cheatów (AC): " + (antiCheat.isPreventEnabled() ? "&aON" : "&cOFF")));
                 }
                 case "clear" -> {
                     antiCheat.clearAllAlerts();
-                    sender.sendMessage(Text.cc("&8» &aWyczyszczono historię alertów AntiCheat."));
+                    sender.sendMessage(Text.cc("&8» &aWyczyszczono historię alertów."));
                 }
                 case "info" -> {
-                    if (args.length < 2) { sender.sendMessage(Text.cc("&8» &eUżycie: /ac info <gracz>")); return true; }
+                    if (args.length < 2) { sender.sendMessage(Text.cc("&8» &e/ac info <gracz>")); return true; }
                     Player target = Bukkit.getPlayerExact(args[1]);
                     if (target == null) { sender.sendMessage(Text.cc("&8» &cGracz nie jest online.")); return true; }
                     if (sender instanceof Player p) antiCheat.sendPlayerReport(p, target);
@@ -527,11 +700,8 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
             return true;
         }
 
-        if (cmd.equals("smpadmin")) {
-            return handleSmpAdmin(sender, args);
-        }
+        if (cmd.equals("smpadmin")) return handleSmpAdmin(sender, args);
 
-        // --- PELNA ADMINISTRACJA ---
         if (cmd.equals("admin") && sender instanceof Player p) {
             if (args.length >= 1) {
                 Player t = Bukkit.getPlayerExact(args[0]);
@@ -547,9 +717,9 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
             return true;
         }
         if (cmd.equals("tempban")) {
-            if (args.length < 2) { sender.sendMessage(Text.cc("&8» &e/tempban <gracz> <czas np. 30m, 2h, 7d> [powód]")); return true; }
+            if (args.length < 2) { sender.sendMessage(Text.cc("&8» &e/tempban <gracz> <czas> [powód]")); return true; }
             long sec = Text.parseDurationSeconds(args[1]);
-            if (sec < 0) { sender.sendMessage(Text.cc("&8» &cZły format czasu! Np. 30m, 2h, 7d")); return true; }
+            if (sec < 0) { sender.sendMessage(Text.cc("&8» &cZły czas! Np. 30m, 2h, 7d")); return true; }
             admin.banPlayer(sender, args[0], sec, joinArgs(args, 2), false);
             return true;
         }
@@ -564,7 +734,7 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
         if (cmd.equals("unban")) {
             if (args.length < 1) { sender.sendMessage(Text.cc("&8» &e/unban <gracz>")); return true; }
             boolean ok = admin.unban(args[0]);
-            sender.sendMessage(Text.cc(ok ? "&8» &aOdbanowano gracza &f" + args[0] : "&8» &cNie znaleziono bana dla &f" + args[0]));
+            sender.sendMessage(Text.cc(ok ? "&8» &aOdbanowano: &f" + args[0] : "&8» &cBrak bana dla &f" + args[0]));
             return true;
         }
         if (cmd.equals("kick")) {
@@ -573,7 +743,7 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
             if (t == null) { sender.sendMessage(Text.cc("&8» &cGracz nie jest online.")); return true; }
             String r = joinArgs(args, 1);
             t.kick(Text.cc("&c&lZOSTAŁEŚ WYRZUCONY!\n\n&7Powód: &f" + (r.isBlank() ? "Wyrzucony przez administrację" : r) + "\n&7Nadał: &f" + sender.getName()));
-            sender.sendMessage(Text.cc("&8» &aWyrzucono gracza &f" + t.getName()));
+            sender.sendMessage(Text.cc("&8» &aWyrzucono: &f" + t.getName()));
             return true;
         }
         if (cmd.equals("mute")) {
@@ -591,7 +761,7 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
             Player t = Bukkit.getPlayerExact(args[0]);
             if (t == null) { sender.sendMessage(Text.cc("&8» &cGracz nie jest online.")); return true; }
             boolean ok = admin.unmutePlayer(t.getUniqueId());
-            sender.sendMessage(Text.cc(ok ? "&8» &aOdciszono &f" + t.getName() : "&8» &7Ten gracz nie jest wyciszony."));
+            sender.sendMessage(Text.cc(ok ? "&8» &aOdciszono: &f" + t.getName() : "&8» &7Ten gracz nie jest wyciszony."));
             return true;
         }
         if (cmd.equals("chat")) {
@@ -606,16 +776,8 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
         }
         if (cmd.equals("sprawdz") && sender instanceof Player p) {
             if (args.length < 1) { p.sendMessage(Text.cc("&8» &e/sprawdz <gracz|ustawgracz|ustawadmin>")); return true; }
-            if (args[0].equalsIgnoreCase("ustawgracz")) {
-                admin.setCheckLocation("playerLoc", p.getLocation());
-                p.sendMessage(Text.cc("&8» &aUstawiono punkt gracza na sprawdzarce!"));
-                return true;
-            }
-            if (args[0].equalsIgnoreCase("ustawadmin")) {
-                admin.setCheckLocation("adminLoc", p.getLocation());
-                p.sendMessage(Text.cc("&8» &aUstawiono punkt admina na sprawdzarce!"));
-                return true;
-            }
+            if (args[0].equalsIgnoreCase("ustawgracz")) { admin.setCheckLocation("playerLoc", p.getLocation()); p.sendMessage(Text.cc("&8» &aUstawiono punkt gracza!")); return true; }
+            if (args[0].equalsIgnoreCase("ustawadmin")) { admin.setCheckLocation("adminLoc", p.getLocation()); p.sendMessage(Text.cc("&8» &aUstawiono punkt admina!")); return true; }
             Player t = Bukkit.getPlayerExact(args[0]);
             if (t == null) { p.sendMessage(Text.cc("&8» &cGracz nie jest online.")); return true; }
             admin.startCheck(p, t);
@@ -634,14 +796,14 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
             boolean f = !t.getAllowFlight();
             t.setAllowFlight(f);
             t.setFlying(f);
-            t.sendMessage(Text.cc("&8» &fLatanie: " + (f ? "&aWŁĄCZONE" : "&cWYŁĄCZONE")));
+            t.sendMessage(Text.cc("&8» &fLatanie: " + (f ? "&aON" : "&cOFF")));
             return true;
         }
         if (cmd.equals("heal")) {
             Player t = args.length >= 1 ? Bukkit.getPlayerExact(args[0]) : (sender instanceof Player p ? p : null);
             if (t == null) { sender.sendMessage(Text.cc("&8» &cPodaj gracza online.")); return true; }
             admin.healPlayer(t);
-            t.sendMessage(Text.cc("&8» &aZostałeś uleczony!"));
+            t.sendMessage(Text.cc("&8» &aUleczono!"));
             return true;
         }
         if (cmd.equals("feed")) {
@@ -649,7 +811,7 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
             if (t == null) { sender.sendMessage(Text.cc("&8» &cPodaj gracza online.")); return true; }
             t.setFoodLevel(20);
             t.setSaturation(20f);
-            t.sendMessage(Text.cc("&8» &aZostałeś nakarmiony!"));
+            t.sendMessage(Text.cc("&8» &aNakarmiono!"));
             return true;
         }
         if (cmd.equals("gm")) {
@@ -705,7 +867,7 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
     private boolean handleSmpAdmin(CommandSender sender, String[] args) {
         if (args.length == 0) {
             if (sender instanceof Player p) gui.openOpPanel(p);
-            else sender.sendMessage("Uzycie: /smpadmin <reset|resetall|set|cooldown|nocd|opmoc|losuj|info>");
+            else sender.sendMessage("Uzycie: /smpadmin <reset|resetall|set|unlock|cooldown|nocd|opmoc|losuj|info>");
             return true;
         }
         String sub = args[0].toLowerCase(Locale.ROOT);
@@ -714,13 +876,11 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
             p.sendMessage(Text.cc("&8» &eBrak Cooldownu (OP): " + (on ? "&aON" : "&cOFF")));
             return true;
         }
-        if (sub.equals("opmoc") && sender instanceof Player p) {
-            executor.executeOpUltimate(p);
-            return true;
-        }
+        if (sub.equals("opmoc") && sender instanceof Player p) { executor.executeOpUltimate(p); return true; }
         if (sub.equals("resetall")) {
             data.resetAllToStart();
-            Bukkit.broadcast(Text.cc("&8» &#FFD32A&lRESET MOCY &8| &fWszystkie moce zostały zresetowane do punktu startu!"));
+            for (Player pl : Bukkit.getOnlinePlayers()) hotbar.syncHotbar(pl);
+            Bukkit.broadcast(Text.cc("&8» &#FFD32A&lRESET MOCY &8| &fWszystkie moce zostały zresetowane! Wybierz w &e/wybierz&f."));
             return true;
         }
         if (sub.equals("losuj") && args.length == 1) {
@@ -730,12 +890,13 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
         }
         if (sub.equals("reset") && args.length == 1 && sender instanceof Player p) {
             data.resetPlayerToStart(p.getUniqueId());
+            hotbar.syncHotbar(p);
             p.sendMessage(Text.cc("&8» &aZresetowano Twoje moce do punktu startu!"));
-            gui.openSlotSelectGui(p, 1);
+            gui.openDedicatedPickerGui(p, 1, true);
             return true;
         }
         if (args.length < 2) {
-            sender.sendMessage(Text.cc("&8» &e/smpadmin <reset|resetall|set|cooldown|nocd|opmoc|losuj|info> [gracz]"));
+            sender.sendMessage(Text.cc("&8» &e/smpadmin <reset|resetall|set|unlock|cooldown|nocd|opmoc|losuj|info> [gracz]"));
             return true;
         }
         Player target = Bukkit.getPlayerExact(args[1]);
@@ -748,16 +909,24 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
         switch (sub) {
             case "reset" -> {
                 data.resetPlayerToStart(tu);
+                hotbar.syncHotbar(target);
                 sender.sendMessage(Text.cc("&8» &aZresetowano &f" + target.getName() + " &ado punktu startu!"));
-                gui.openSlotSelectGui(target, 1);
+                gui.openDedicatedPickerGui(target, 1, true);
+            }
+            case "unlock" -> {
+                int n = (args.length >= 3) ? parseSlot(args[2]) : 2;
+                data.setUnlockedSlots(tu, n);
+                sender.sendMessage(Text.cc("&8» &aSloty dla &f" + target.getName() + "&a: &e" + n + "/2"));
             }
             case "set" -> {
                 if (args.length < 4) { sender.sendMessage(Text.cc("&8» &e/smpadmin set <gracz> <1|2> <moc>")); return true; }
                 int s = parseSlot(args[2]);
                 PowerType pt = PowerType.byId(args[3]);
                 if (pt == null) { sender.sendMessage(Text.cc("&8» &cNieznana moc.")); return true; }
+                if (data.getUnlockedSlots(tu) < s) data.setUnlockedSlots(tu, s);
                 data.setPower(tu, s, pt);
                 data.setCooldownEnd(tu, s, 0L);
+                hotbar.syncHotbar(target);
                 sender.sendMessage(Text.cc("&8» &f" + target.getName() + " &8(#" + s + "): " + pt.getStyledName()));
             }
             case "cooldown", "cd" -> {
@@ -773,10 +942,11 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
                 PowerType p1 = data.getPower(tu, 1);
                 PowerType p2 = data.getPower(tu, 2);
                 sender.sendMessage(Text.cc("&8» &f" + target.getName()
+                        + " &8| Sloty: &e" + data.getUnlockedSlots(tu) + "/2"
                         + " &8| #1: " + (p1 == null ? "&8Brak" : p1.getStyledName())
                         + " &8| #2: " + (p2 == null ? "&8Brak" : p2.getStyledName())));
             }
-            default -> sender.sendMessage(Text.cc("&8» &e/smpadmin <reset|resetall|set|cooldown|nocd|opmoc|losuj|info>"));
+            default -> sender.sendMessage(Text.cc("&8» &e/smpadmin <reset|resetall|set|unlock|cooldown|nocd|opmoc|losuj|info>"));
         }
         return true;
     }
@@ -787,22 +957,26 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
         String last = args.length == 0 ? "" : args[args.length - 1].toLowerCase(Locale.ROOT);
 
         if (cmd.equals("heephcode-smp") && args.length == 1) {
-            List<String> opts = new ArrayList<>(List.of("1", "2", "bind", "lista", "hud", "pomoc"));
-            if (sender.hasPermission("heephcode.smp.admin")) { opts.add("op"); opts.add("admin"); }
+            List<String> opts = new ArrayList<>(List.of("1", "2", "wybierz", "pasek", "bind", "txt", "hud", "pomoc"));
+            if (isAdmin(sender)) { opts.add("op"); opts.add("admin"); }
             for (PowerType pt : PowerType.values()) opts.add(pt.getId());
             return filter(opts, last);
         }
+        if (cmd.equals("wybierz") && args.length == 1) return filter(List.of("1", "2"), last);
+        if (cmd.equals("pasek") && args.length == 1) return filter(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "on", "off"), last);
         if (cmd.equals("bind") && args.length == 1) {
             List<String> opts = new ArrayList<>();
             for (BindMode m : BindMode.values()) { opts.add(String.valueOf(m.getNumber())); opts.add(m.getId()); }
             return filter(opts, last);
         }
+        if (!isAdmin(sender)) return List.of();
+
         if (cmd.equals("authadmin")) {
             if (args.length == 1) return filter(List.of("reset", "setpass", "forcelogin", "unregister", "unlock", "info"), last);
             if (args.length == 2) return filter(onlineNames(), last);
         }
         if (cmd.equals("ac")) {
-            if (args.length == 1) return filter(List.of("alerts", "info", "clear", "toggle"), last);
+            if (args.length == 1) return filter(List.of("alerts", "stop", "info", "clear", "toggle"), last);
             if (args.length == 2 && args[0].equalsIgnoreCase("info")) return filter(onlineNames(), last);
         }
         if (cmd.equals("chat") && args.length == 1) return filter(List.of("on", "off", "clear"), last);
@@ -813,7 +987,7 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
             return filter(opts, last);
         }
         if (cmd.equals("smpadmin")) {
-            if (args.length == 1) return filter(List.of("reset", "resetall", "set", "cooldown", "nocd", "opmoc", "losuj", "info"), last);
+            if (args.length == 1) return filter(List.of("reset", "resetall", "set", "unlock", "cooldown", "nocd", "opmoc", "losuj", "info"), last);
             if (args.length == 2) return filter(onlineNames(), last);
             if (args.length == 3) return filter(List.of("1", "2"), last);
             if (args.length == 4 && args[0].equalsIgnoreCase("set")) {

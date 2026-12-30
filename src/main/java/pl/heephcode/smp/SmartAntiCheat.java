@@ -523,7 +523,7 @@ public class SmartAntiCheat implements Listener {
                 .append(tpBtn).append(ssBtn).append(panelBtn);
 
         for (Player op : Bukkit.getOnlinePlayers()) {
-            if (op.hasPermission("heephcode.smp.admin") && isOpReceivingAlerts(op.getUniqueId())) {
+            if (plugin.isAdmin(op) && isOpReceivingAlerts(op.getUniqueId())) {
                 op.sendMessage(alertMsg);
                 op.playSound(op.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.45f, 1.8f);
             }
@@ -533,7 +533,7 @@ public class SmartAntiCheat implements Listener {
     // ==================== GUI I KOMENDA /ac ====================
 
     public void openAcGui(Player op) {
-        if (!op.hasPermission("heephcode.smp.admin")) return;
+        if (!plugin.isAdmin(op)) return;
         AcHolder holder = new AcHolder();
         Inventory inv = Bukkit.createInventory(holder, 54, Text.cc("&#FF4757&l⚠ SMART ANTICHEAT &8▸ &fAlerty & Stop"));
         holder.setInventory(inv);
