@@ -2,6 +2,7 @@ package pl.heephcode.smp;
 
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
@@ -39,6 +40,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompleter {
@@ -46,6 +48,9 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
     private PlayerDataManager data;
     private PowerExecutor executor;
     private SmpGuiManager gui;
+    private LoginSecurityManager auth;
+    private SmartAntiCheat antiCheat;
+    private AdminSystemManager admin;
 
     @Override
     public void onEnable() {
@@ -53,10 +58,24 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
         this.data = new PlayerDataManager(this);
         this.executor = new PowerExecutor(this);
         this.gui = new SmpGuiManager(this);
+        this.auth = new LoginSecurityManager(this);
+        this.antiCheat = new SmartAntiCheat(this);
+        this.admin = new AdminSystemManager(this);
 
         Bukkit.getPluginManager().registerEvents(this, this);
+        Bukkit.getPluginManager().registerEvents(auth, this);
+        Bukkit.getPluginManager().registerEvents(antiCheat, this);
+        Bukkit.getPluginManager().registerEvents(admin, this);
 
-        for (String cmdName : List.of("heephcode-smp", "m1", "m2", "bind", "smpadmin", "opmoc")) {
+        List<String> allCmds = List.of(
+                "heephcode-smp", "m1", "m2", "bind", "smpadmin", "opmoc",
+                "register", "login", "changepassword", "logout", "authadmin",
+                "ac", "admin", "ban", "tempban", "banip", "unban", "bany",
+                "kick", "mute", "unmute", "chat", "sprawdz", "przyznajesie",
+                "vanish", "god", "fly", "heal", "feed", "gm", "freeze",
+                "invsee", "ecsee", "sc", "bc"
+        );
+        for (String cmdName : allCmds) {
             var cmd = getCommand(cmdName);
             if (cmd != null) {
                 cmd.setExecutor(this);
@@ -68,6 +87,7 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
         Bukkit.getScheduler().runTaskTimer(this, () -> {
             long now = System.currentTimeMillis();
             for (Player p : Bukkit.getOnlinePlayers()) {
+                if (!auth.isAuthenticated(p)) continue;
                 if (p.isGliding()) {
                     data.markElytraGlide(p.getUniqueId(), now);
                     if (isElytraMaceBlocked() && isHoldingMace(p)) {
@@ -86,7 +106,9 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
         // Historia pozycji co 1s (dla Cofniecia Czasu)
         Bukkit.getScheduler().runTaskTimer(this, () -> {
             for (Player p : Bukkit.getOnlinePlayers()) {
-                data.recordLocation(p.getUniqueId(), p.getLocation());
+                if (auth.isAuthenticated(p)) {
+                    data.recordLocation(p.getUniqueId(), p.getLocation());
+                }
             }
         }, 20L, 20L);
 
@@ -102,18 +124,23 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
             }
         }, 10L, 2L);
 
-        getLogger().info("HeephCodeSMP v3.0.0 uruchomiony! (21 mocy, blokada Elytra+Mace, Panel OP)");
+        getLogger().info("HeephCodeSMP v4.0.0 uruchomiony! (21 mocy, Login Security, Smart AntiCheat, Elytra+Mace, Pełna Administracja)");
     }
 
     @Override
     public void onDisable() {
         if (executor != null) executor.clearAllTempWalls();
+        if (admin != null) admin.shutdown();
+        if (auth != null) auth.save();
         if (data != null) data.save();
     }
 
     public PlayerDataManager getData() { return data; }
     public PowerExecutor getExecutor() { return executor; }
     public SmpGuiManager getGui() { return gui; }
+    public LoginSecurityManager getAuth() { return auth; }
+    public SmartAntiCheat getAntiCheat() { return antiCheat; }
+    public AdminSystemManager getAdmin() { return admin; }
 
     public boolean isSwitchAllowed() {
         return getConfig().getBoolean("allow-power-switch", true);
@@ -210,7 +237,7 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
             }
         }
 
-        // 2. Lustro Mocy (REFLECT) — odbija 60% obrażeń w atakującego
+        // 2. Lustro Mocy (REFLECT)
         if (e.getEntity() instanceof Player victim && data.isReflecting(victim.getUniqueId())) {
             if (e.getDamager() instanceof LivingEntity attacker && !attacker.equals(victim)) {
                 if (data.startReflectPass(victim.getUniqueId())) {
@@ -234,12 +261,14 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
         Player p = e.getPlayer();
         UUID u = p.getUniqueId();
         data.recordLocation(u, p.getLocation());
-        Bukkit.getScheduler().runTaskLater(this, () -> {
-            if (!p.isOnline()) return;
-            if (data.getPower(u, 1) == null) {
-                gui.openSlotSelectGui(p, 1);
-            }
-        }, 20L);
+        // Jeśli Login Security jest wyłączony, otwieramy wybór mocy od razu po wejściu
+        if (!auth.isEnabled()) {
+            Bukkit.getScheduler().runTaskLater(this, () -> {
+                if (p.isOnline() && data.getPower(u, 1) == null) {
+                    gui.openSlotSelectGui(p, 1);
+                }
+            }, 20L);
+        }
     }
 
     @EventHandler
@@ -252,12 +281,14 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
         Player p = e.getPlayer();
         data.clearTransient(p.getUniqueId());
         data.recordLocation(p.getUniqueId(), p.getLocation());
+        antiCheat.grantGrace(p.getUniqueId(), 3000L);
     }
 
     @EventHandler(priority = EventPriority.HIGH)
     public void onSwapHand(PlayerSwapHandItemsEvent e) {
         Player p = e.getPlayer();
-        // Ochrona przed przerzuceniem Mace w locie na Elytrze
+        if (!auth.isAuthenticated(p)) return;
+
         if (isElytraMaceBlocked() && p.isGliding()) {
             ItemStack main = e.getMainHandItem();
             ItemStack off = e.getOffHandItem();
@@ -295,6 +326,7 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
     @EventHandler(priority = EventPriority.HIGH)
     public void onDrop(PlayerDropItemEvent e) {
         Player p = e.getPlayer();
+        if (!auth.isAuthenticated(p)) return;
         if (data.getBindMode(p.getUniqueId()) == BindMode.CLASSIC_SHIFT_F_Q && p.isSneaking()) {
             e.setCancelled(true);
             executor.tryUse(p, 2);
@@ -305,6 +337,7 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
     public void onToggleSneak(PlayerToggleSneakEvent e) {
         if (!e.isSneaking()) return;
         Player p = e.getPlayer();
+        if (!auth.isAuthenticated(p)) return;
         BindMode mode = data.getBindMode(p.getUniqueId());
         if (mode != BindMode.F_DOUBLE_SHIFT && mode != BindMode.SHIFT_RMB_DOUBLE_SHIFT) return;
 
@@ -319,7 +352,7 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
         if (e.getHand() != EquipmentSlot.HAND) return;
         if (e.getAction() != Action.RIGHT_CLICK_AIR) return;
         Player p = e.getPlayer();
-        if (!p.isSneaking()) return;
+        if (!auth.isAuthenticated(p) || !p.isSneaking()) return;
         if (data.getBindMode(p.getUniqueId()) != BindMode.SHIFT_RMB_DOUBLE_SHIFT) return;
 
         ItemStack item = p.getInventory().getItemInMainHand();
@@ -397,60 +430,41 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        String cmd = command.getName().toLowerCase();
+        String cmd = command.getName().toLowerCase(Locale.ROOT);
 
-        if (cmd.equals("m1")) {
-            if (sender instanceof Player p) executor.tryUse(p, 1);
-            return true;
-        }
-        if (cmd.equals("m2")) {
-            if (sender instanceof Player p) executor.tryUse(p, 2);
-            return true;
-        }
-        if (cmd.equals("opmoc")) {
-            if (!(sender instanceof Player p)) return true;
-            if (!p.hasPermission("heephcode.smp.admin")) {
-                p.sendMessage(Text.cc("&8» &cBrak uprawnień."));
-                return true;
-            }
-            executor.executeOpUltimate(p);
-            return true;
-        }
-        if (cmd.equals("bind")) {
-            if (!(sender instanceof Player p)) return true;
-            if (args.length == 0) {
-                gui.openBindsGui(p);
-                return true;
-            }
+        // --- LOGIN SECURITY ---
+        if (cmd.equals("register") && sender instanceof Player p) { auth.handleRegister(p, args); return true; }
+        if (cmd.equals("login") && sender instanceof Player p) { auth.handleLogin(p, args); return true; }
+        if (cmd.equals("changepassword") && sender instanceof Player p) { auth.handleChangePassword(p, args); return true; }
+        if (cmd.equals("logout") && sender instanceof Player p) { auth.handleLogout(p); return true; }
+        if (cmd.equals("authadmin")) { auth.handleAuthAdmin(sender, args); return true; }
+
+        // --- SPRAWDZANIE: PRZYZNANIE SIE ---
+        if (cmd.equals("przyznajesie") && sender instanceof Player p) { admin.handleConfess(p); return true; }
+
+        // --- MOCE I BINDY ---
+        if (cmd.equals("m1") && sender instanceof Player p) { executor.tryUse(p, 1); return true; }
+        if (cmd.equals("m2") && sender instanceof Player p) { executor.tryUse(p, 2); return true; }
+        if (cmd.equals("bind") && sender instanceof Player p) {
+            if (args.length == 0) { gui.openBindsGui(p); return true; }
             BindMode picked = BindMode.byIdOrNumber(args[0]);
-            if (picked == null) {
-                p.sendMessage(Text.cc("&8» &7Użycie: &e/bind &7lub &e/bind <1-5>"));
-                return true;
-            }
+            if (picked == null) { p.sendMessage(Text.cc("&8» &7Użycie: &e/bind &7lub &e/bind <1-5>")); return true; }
             data.setBindMode(p.getUniqueId(), picked);
             p.playSound(p.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.9f, 1.3f);
-            p.sendMessage(Text.cc("&8» &fBindy: &a" + picked.getDisplayName()
-                    + " &8(" + picked.getSlot1Short() + " / " + picked.getSlot2Short() + ")"));
+            p.sendMessage(Text.cc("&8» &fBindy: &a" + picked.getDisplayName() + " &8(" + picked.getSlot1Short() + " / " + picked.getSlot2Short() + ")"));
             return true;
         }
-
-        if (cmd.equals("heephcode-smp")) {
-            if (!(sender instanceof Player p)) return true;
-            if (args.length == 0) {
-                gui.openMainMenu(p);
-                return true;
-            }
-            String sub = args[0].toLowerCase();
+        if (cmd.equals("heephcode-smp") && sender instanceof Player p) {
+            if (args.length == 0) { gui.openMainMenu(p); return true; }
+            String sub = args[0].toLowerCase(Locale.ROOT);
             switch (sub) {
                 case "1" -> executor.tryUse(p, 1);
                 case "2" -> executor.tryUse(p, 2);
                 case "bind", "bindy" -> gui.openBindsGui(p);
                 case "lista", "moce", "katalog" -> gui.openCatalogGui(p);
                 case "pomoc", "help" -> sendHelp(p);
-                case "op", "admin" -> {
-                    if (p.hasPermission("heephcode.smp.admin")) gui.openOpPanel(p);
-                    else gui.openMainMenu(p);
-                }
+                case "op" -> { if (p.hasPermission("heephcode.smp.admin")) gui.openOpPanel(p); else gui.openMainMenu(p); }
+                case "admin" -> { if (p.hasPermission("heephcode.smp.admin")) admin.openMainAdminGui(p); else gui.openMainMenu(p); }
                 case "hud" -> {
                     boolean next = !data.isHudEnabled(p.getUniqueId());
                     data.setHudEnabled(p.getUniqueId(), next);
@@ -466,146 +480,374 @@ public class HeephCodeSmpPlugin extends JavaPlugin implements Listener, TabCompl
             return true;
         }
 
-        if (cmd.equals("smpadmin")) {
-            if (!sender.hasPermission("heephcode.smp.admin")) {
-                sender.sendMessage(Text.cc("&8» &cBrak uprawnień."));
-                return true;
-            }
-            if (args.length == 0) {
-                if (sender instanceof Player p) gui.openOpPanel(p);
-                else sender.sendMessage("Uzycie: /smpadmin <reset|set|cooldown|losuj|info> <gracz>");
-                return true;
-            }
-            String sub = args[0].toLowerCase();
-            if (sub.equals("nocd") && sender instanceof Player p) {
-                boolean on = data.toggleOpNoCooldown(p.getUniqueId());
-                p.sendMessage(Text.cc("&8» &eBrak Cooldownu (OP): " + (on ? "&aWŁĄCZONY" : "&cWYŁĄCZONY")));
-                return true;
-            }
-            if (sub.equals("opmoc") && sender instanceof Player p) {
-                executor.executeOpUltimate(p);
-                return true;
-            }
-            if (sub.equals("losuj") && args.length == 1) {
-                gui.assignRandomPowersToAll();
-                sender.sendMessage(Text.cc("&8» &dWylosowano nowe moce wszystkim graczom!"));
-                return true;
-            }
-            if (args.length < 2) {
-                sender.sendMessage(Text.cc("&8» &e/smpadmin <reset|set|cooldown|nocd|opmoc|losuj|info> [gracz]"));
-                return true;
-            }
-            Player target = Bukkit.getPlayerExact(args[1]);
-            if (target == null) {
-                sender.sendMessage(Text.cc("&8» &cGracz &f" + args[1] + " &cnie jest online."));
-                return true;
-            }
-            UUID tu = target.getUniqueId();
+        // --- KOMENDY TYLKO DLA OP / ADMIN ---
+        if (!sender.hasPermission("heephcode.smp.admin")) {
+            sender.sendMessage(Text.cc("&8» &cBrak uprawnień."));
+            return true;
+        }
 
-            switch (sub) {
-                case "reset" -> {
-                    if (args.length >= 3) {
-                        int s = parseSlot(args[2]);
-                        data.setPower(tu, s, null);
-                        data.setCooldownEnd(tu, s, 0L);
-                        sender.sendMessage(Text.cc("&8» &aZresetowano Slot #" + s + " &7(" + target.getName() + ")"));
-                        gui.openSlotSelectGui(target, s);
-                    } else {
-                        data.setPower(tu, 1, null);
-                        data.setPower(tu, 2, null);
-                        data.setCooldownEnd(tu, 1, 0L);
-                        data.setCooldownEnd(tu, 2, 0L);
-                        sender.sendMessage(Text.cc("&8» &aZresetowano moce gracza &f" + target.getName()));
-                        gui.openSlotSelectGui(target, 1);
+        if (cmd.equals("opmoc") && sender instanceof Player p) {
+            executor.executeOpUltimate(p);
+            return true;
+        }
+
+        if (cmd.equals("ac")) {
+            if (args.length == 0) {
+                if (sender instanceof Player p) antiCheat.openAcGui(p);
+                else sender.sendMessage("Uzycie: /ac <toggle|clear|info <gracz>>");
+                return true;
+            }
+            switch (args[0].toLowerCase(Locale.ROOT)) {
+                case "alerts" -> {
+                    if (sender instanceof Player p) {
+                        boolean on = antiCheat.toggleOpAlerts(p.getUniqueId());
+                        p.sendMessage(Text.cc("&8» &fAlerty AntiCheat: " + (on ? "&aWŁĄCZONE" : "&cWYCISZONE")));
                     }
                 }
-                case "set" -> {
-                    if (args.length < 4) {
-                        sender.sendMessage(Text.cc("&8» &e/smpadmin set <gracz> <1|2> <moc>"));
-                        return true;
-                    }
-                    int s = parseSlot(args[2]);
-                    PowerType pt = PowerType.byId(args[3]);
-                    if (pt == null) {
-                        sender.sendMessage(Text.cc("&8» &cNieznana moc."));
-                        return true;
-                    }
-                    data.setPower(tu, s, pt);
-                    data.setCooldownEnd(tu, s, 0L);
-                    sender.sendMessage(Text.cc("&8» &f" + target.getName() + " &8(#" + s + "): " + pt.getStyledName()));
+                case "toggle" -> {
+                    antiCheat.setEnabled(!antiCheat.isEnabled());
+                    sender.sendMessage(Text.cc("&8» &fSmart AntiCheat: " + (antiCheat.isEnabled() ? "&aWŁĄCZONY" : "&cWYŁĄCZONY")));
                 }
-                case "cooldown", "cd" -> {
-                    data.setCooldownEnd(tu, 1, 0L);
-                    data.setCooldownEnd(tu, 2, 0L);
-                    sender.sendMessage(Text.cc("&8» &aZresetowano cooldowny: &f" + target.getName()));
-                }
-                case "losuj" -> {
-                    gui.assignRandomPowers(target);
-                    sender.sendMessage(Text.cc("&8» &dWylosowano nowe moce: &f" + target.getName()));
+                case "clear" -> {
+                    antiCheat.clearAllAlerts();
+                    sender.sendMessage(Text.cc("&8» &aWyczyszczono historię alertów AntiCheat."));
                 }
                 case "info" -> {
-                    PowerType p1 = data.getPower(tu, 1);
-                    PowerType p2 = data.getPower(tu, 2);
-                    sender.sendMessage(Text.cc("&8» &f" + target.getName()
-                            + " &8| #1: " + (p1 == null ? "&8Brak" : p1.getStyledName())
-                            + " &8| #2: " + (p2 == null ? "&8Brak" : p2.getStyledName())));
+                    if (args.length < 2) { sender.sendMessage(Text.cc("&8» &eUżycie: /ac info <gracz>")); return true; }
+                    Player target = Bukkit.getPlayerExact(args[1]);
+                    if (target == null) { sender.sendMessage(Text.cc("&8» &cGracz nie jest online.")); return true; }
+                    if (sender instanceof Player p) antiCheat.sendPlayerReport(p, target);
                 }
-                default -> sender.sendMessage(Text.cc("&8» &e/smpadmin <reset|set|cooldown|nocd|opmoc|losuj|info>"));
+                default -> { if (sender instanceof Player p) antiCheat.openAcGui(p); }
             }
+            return true;
+        }
+
+        if (cmd.equals("smpadmin")) {
+            return handleSmpAdmin(sender, args);
+        }
+
+        // --- PELNA ADMINISTRACJA ---
+        if (cmd.equals("admin") && sender instanceof Player p) {
+            if (args.length >= 1) {
+                Player t = Bukkit.getPlayerExact(args[0]);
+                if (t != null) { admin.openTargetGui(p, t); return true; }
+            }
+            admin.openMainAdminGui(p);
+            return true;
+        }
+        if (cmd.equals("bany") && sender instanceof Player p) { admin.openBansGui(p); return true; }
+        if (cmd.equals("ban")) {
+            if (args.length < 1) { sender.sendMessage(Text.cc("&8» &e/ban <gracz> [powód]")); return true; }
+            admin.banPlayer(sender, args[0], 0L, joinArgs(args, 1), false);
+            return true;
+        }
+        if (cmd.equals("tempban")) {
+            if (args.length < 2) { sender.sendMessage(Text.cc("&8» &e/tempban <gracz> <czas np. 30m, 2h, 7d> [powód]")); return true; }
+            long sec = Text.parseDurationSeconds(args[1]);
+            if (sec < 0) { sender.sendMessage(Text.cc("&8» &cZły format czasu! Np. 30m, 2h, 7d")); return true; }
+            admin.banPlayer(sender, args[0], sec, joinArgs(args, 2), false);
+            return true;
+        }
+        if (cmd.equals("banip")) {
+            if (args.length < 1) { sender.sendMessage(Text.cc("&8» &e/banip <gracz> [czas|perm] [powód]")); return true; }
+            long sec = args.length >= 2 ? Text.parseDurationSeconds(args[1]) : 0L;
+            String reason = sec >= 0 && args.length >= 2 ? joinArgs(args, 2) : joinArgs(args, 1);
+            if (sec < 0) sec = 0L;
+            admin.banPlayer(sender, args[0], sec, reason, true);
+            return true;
+        }
+        if (cmd.equals("unban")) {
+            if (args.length < 1) { sender.sendMessage(Text.cc("&8» &e/unban <gracz>")); return true; }
+            boolean ok = admin.unban(args[0]);
+            sender.sendMessage(Text.cc(ok ? "&8» &aOdbanowano gracza &f" + args[0] : "&8» &cNie znaleziono bana dla &f" + args[0]));
+            return true;
+        }
+        if (cmd.equals("kick")) {
+            if (args.length < 1) { sender.sendMessage(Text.cc("&8» &e/kick <gracz> [powód]")); return true; }
+            Player t = Bukkit.getPlayerExact(args[0]);
+            if (t == null) { sender.sendMessage(Text.cc("&8» &cGracz nie jest online.")); return true; }
+            String r = joinArgs(args, 1);
+            t.kick(Text.cc("&c&lZOSTAŁEŚ WYRZUCONY!\n\n&7Powód: &f" + (r.isBlank() ? "Wyrzucony przez administrację" : r) + "\n&7Nadał: &f" + sender.getName()));
+            sender.sendMessage(Text.cc("&8» &aWyrzucono gracza &f" + t.getName()));
+            return true;
+        }
+        if (cmd.equals("mute")) {
+            if (args.length < 1) { sender.sendMessage(Text.cc("&8» &e/mute <gracz> [czas|perm] [powód]")); return true; }
+            Player t = Bukkit.getPlayerExact(args[0]);
+            if (t == null) { sender.sendMessage(Text.cc("&8» &cGracz nie jest online.")); return true; }
+            long sec = args.length >= 2 ? Text.parseDurationSeconds(args[1]) : 0L;
+            String reason = sec >= 0 && args.length >= 2 ? joinArgs(args, 2) : joinArgs(args, 1);
+            if (sec < 0) sec = 0L;
+            admin.mutePlayer(sender, t, sec, reason);
+            return true;
+        }
+        if (cmd.equals("unmute")) {
+            if (args.length < 1) { sender.sendMessage(Text.cc("&8» &e/unmute <gracz>")); return true; }
+            Player t = Bukkit.getPlayerExact(args[0]);
+            if (t == null) { sender.sendMessage(Text.cc("&8» &cGracz nie jest online.")); return true; }
+            boolean ok = admin.unmutePlayer(t.getUniqueId());
+            sender.sendMessage(Text.cc(ok ? "&8» &aOdciszono &f" + t.getName() : "&8» &7Ten gracz nie jest wyciszony."));
+            return true;
+        }
+        if (cmd.equals("chat")) {
+            if (args.length < 1) { sender.sendMessage(Text.cc("&8» &e/chat <on|off|clear>")); return true; }
+            switch (args[0].toLowerCase(Locale.ROOT)) {
+                case "on" -> admin.setChatEnabled(true, sender.getName());
+                case "off" -> admin.setChatEnabled(false, sender.getName());
+                case "clear", "wyczysc" -> admin.clearChat(sender.getName());
+                default -> sender.sendMessage(Text.cc("&8» &e/chat <on|off|clear>"));
+            }
+            return true;
+        }
+        if (cmd.equals("sprawdz") && sender instanceof Player p) {
+            if (args.length < 1) { p.sendMessage(Text.cc("&8» &e/sprawdz <gracz|ustawgracz|ustawadmin>")); return true; }
+            if (args[0].equalsIgnoreCase("ustawgracz")) {
+                admin.setCheckLocation("playerLoc", p.getLocation());
+                p.sendMessage(Text.cc("&8» &aUstawiono punkt gracza na sprawdzarce!"));
+                return true;
+            }
+            if (args[0].equalsIgnoreCase("ustawadmin")) {
+                admin.setCheckLocation("adminLoc", p.getLocation());
+                p.sendMessage(Text.cc("&8» &aUstawiono punkt admina na sprawdzarce!"));
+                return true;
+            }
+            Player t = Bukkit.getPlayerExact(args[0]);
+            if (t == null) { p.sendMessage(Text.cc("&8» &cGracz nie jest online.")); return true; }
+            admin.startCheck(p, t);
+            return true;
+        }
+        if (cmd.equals("vanish") && sender instanceof Player p) { admin.toggleVanish(p); return true; }
+        if (cmd.equals("god")) {
+            Player t = args.length >= 1 ? Bukkit.getPlayerExact(args[0]) : (sender instanceof Player p ? p : null);
+            if (t == null) { sender.sendMessage(Text.cc("&8» &cPodaj gracza online.")); return true; }
+            admin.toggleGod(t);
+            return true;
+        }
+        if (cmd.equals("fly")) {
+            Player t = args.length >= 1 ? Bukkit.getPlayerExact(args[0]) : (sender instanceof Player p ? p : null);
+            if (t == null) { sender.sendMessage(Text.cc("&8» &cPodaj gracza online.")); return true; }
+            boolean f = !t.getAllowFlight();
+            t.setAllowFlight(f);
+            t.setFlying(f);
+            t.sendMessage(Text.cc("&8» &fLatanie: " + (f ? "&aWŁĄCZONE" : "&cWYŁĄCZONE")));
+            return true;
+        }
+        if (cmd.equals("heal")) {
+            Player t = args.length >= 1 ? Bukkit.getPlayerExact(args[0]) : (sender instanceof Player p ? p : null);
+            if (t == null) { sender.sendMessage(Text.cc("&8» &cPodaj gracza online.")); return true; }
+            admin.healPlayer(t);
+            t.sendMessage(Text.cc("&8» &aZostałeś uleczony!"));
+            return true;
+        }
+        if (cmd.equals("feed")) {
+            Player t = args.length >= 1 ? Bukkit.getPlayerExact(args[0]) : (sender instanceof Player p ? p : null);
+            if (t == null) { sender.sendMessage(Text.cc("&8» &cPodaj gracza online.")); return true; }
+            t.setFoodLevel(20);
+            t.setSaturation(20f);
+            t.sendMessage(Text.cc("&8» &aZostałeś nakarmiony!"));
+            return true;
+        }
+        if (cmd.equals("gm")) {
+            if (args.length < 1) { sender.sendMessage(Text.cc("&8» &e/gm <0|1|2|3> [gracz]")); return true; }
+            Player t = args.length >= 2 ? Bukkit.getPlayerExact(args[1]) : (sender instanceof Player p ? p : null);
+            if (t == null) { sender.sendMessage(Text.cc("&8» &cGracz nie jest online.")); return true; }
+            GameMode gm = switch (args[0].toLowerCase(Locale.ROOT)) {
+                case "0", "s", "survival" -> GameMode.SURVIVAL;
+                case "1", "c", "creative" -> GameMode.CREATIVE;
+                case "2", "a", "adventure" -> GameMode.ADVENTURE;
+                case "3", "sp", "spectator" -> GameMode.SPECTATOR;
+                default -> null;
+            };
+            if (gm == null) { sender.sendMessage(Text.cc("&8» &e/gm <0|1|2|3> [gracz]")); return true; }
+            t.setGameMode(gm);
+            t.sendMessage(Text.cc("&8» &fTryb gry: &e" + gm.name()));
+            return true;
+        }
+        if (cmd.equals("freeze")) {
+            if (args.length < 1) { sender.sendMessage(Text.cc("&8» &e/freeze <gracz>")); return true; }
+            Player t = Bukkit.getPlayerExact(args[0]);
+            if (t == null) { sender.sendMessage(Text.cc("&8» &cGracz nie jest online.")); return true; }
+            admin.toggleFreeze(t, sender);
+            return true;
+        }
+        if (cmd.equals("invsee") && sender instanceof Player p) {
+            if (args.length < 1) { p.sendMessage(Text.cc("&8» &e/invsee <gracz>")); return true; }
+            Player t = Bukkit.getPlayerExact(args[0]);
+            if (t == null) { p.sendMessage(Text.cc("&8» &cGracz nie jest online.")); return true; }
+            p.openInventory(t.getInventory());
+            return true;
+        }
+        if (cmd.equals("ecsee") && sender instanceof Player p) {
+            if (args.length < 1) { p.sendMessage(Text.cc("&8» &e/ecsee <gracz>")); return true; }
+            Player t = Bukkit.getPlayerExact(args[0]);
+            if (t == null) { p.sendMessage(Text.cc("&8» &cGracz nie jest online.")); return true; }
+            p.openInventory(t.getEnderChest());
+            return true;
+        }
+        if (cmd.equals("sc")) {
+            if (args.length < 1) { sender.sendMessage(Text.cc("&8» &e/sc <wiadomość>")); return true; }
+            admin.sendStaffChat(sender, joinArgs(args, 0));
+            return true;
+        }
+        if (cmd.equals("bc")) {
+            if (args.length < 1) { sender.sendMessage(Text.cc("&8» &e/bc <wiadomość>")); return true; }
+            Bukkit.broadcast(Text.cc("&#FFD32A&lOGŁOSZENIE &8» &f" + joinArgs(args, 0)));
             return true;
         }
         return false;
     }
 
+    private boolean handleSmpAdmin(CommandSender sender, String[] args) {
+        if (args.length == 0) {
+            if (sender instanceof Player p) gui.openOpPanel(p);
+            else sender.sendMessage("Uzycie: /smpadmin <reset|resetall|set|cooldown|nocd|opmoc|losuj|info>");
+            return true;
+        }
+        String sub = args[0].toLowerCase(Locale.ROOT);
+        if (sub.equals("nocd") && sender instanceof Player p) {
+            boolean on = data.toggleOpNoCooldown(p.getUniqueId());
+            p.sendMessage(Text.cc("&8» &eBrak Cooldownu (OP): " + (on ? "&aON" : "&cOFF")));
+            return true;
+        }
+        if (sub.equals("opmoc") && sender instanceof Player p) {
+            executor.executeOpUltimate(p);
+            return true;
+        }
+        if (sub.equals("resetall")) {
+            data.resetAllToStart();
+            Bukkit.broadcast(Text.cc("&8» &#FFD32A&lRESET MOCY &8| &fWszystkie moce zostały zresetowane do punktu startu!"));
+            return true;
+        }
+        if (sub.equals("losuj") && args.length == 1) {
+            gui.assignRandomPowersToAll();
+            sender.sendMessage(Text.cc("&8» &dWylosowano nowe moce wszystkim graczom!"));
+            return true;
+        }
+        if (sub.equals("reset") && args.length == 1 && sender instanceof Player p) {
+            data.resetPlayerToStart(p.getUniqueId());
+            p.sendMessage(Text.cc("&8» &aZresetowano Twoje moce do punktu startu!"));
+            gui.openSlotSelectGui(p, 1);
+            return true;
+        }
+        if (args.length < 2) {
+            sender.sendMessage(Text.cc("&8» &e/smpadmin <reset|resetall|set|cooldown|nocd|opmoc|losuj|info> [gracz]"));
+            return true;
+        }
+        Player target = Bukkit.getPlayerExact(args[1]);
+        if (target == null) {
+            sender.sendMessage(Text.cc("&8» &cGracz &f" + args[1] + " &cnie jest online."));
+            return true;
+        }
+        UUID tu = target.getUniqueId();
+
+        switch (sub) {
+            case "reset" -> {
+                data.resetPlayerToStart(tu);
+                sender.sendMessage(Text.cc("&8» &aZresetowano &f" + target.getName() + " &ado punktu startu!"));
+                gui.openSlotSelectGui(target, 1);
+            }
+            case "set" -> {
+                if (args.length < 4) { sender.sendMessage(Text.cc("&8» &e/smpadmin set <gracz> <1|2> <moc>")); return true; }
+                int s = parseSlot(args[2]);
+                PowerType pt = PowerType.byId(args[3]);
+                if (pt == null) { sender.sendMessage(Text.cc("&8» &cNieznana moc.")); return true; }
+                data.setPower(tu, s, pt);
+                data.setCooldownEnd(tu, s, 0L);
+                sender.sendMessage(Text.cc("&8» &f" + target.getName() + " &8(#" + s + "): " + pt.getStyledName()));
+            }
+            case "cooldown", "cd" -> {
+                data.setCooldownEnd(tu, 1, 0L);
+                data.setCooldownEnd(tu, 2, 0L);
+                sender.sendMessage(Text.cc("&8» &aZresetowano cooldowny: &f" + target.getName()));
+            }
+            case "losuj" -> {
+                gui.assignRandomPowers(target);
+                sender.sendMessage(Text.cc("&8» &dWylosowano nowe moce: &f" + target.getName()));
+            }
+            case "info" -> {
+                PowerType p1 = data.getPower(tu, 1);
+                PowerType p2 = data.getPower(tu, 2);
+                sender.sendMessage(Text.cc("&8» &f" + target.getName()
+                        + " &8| #1: " + (p1 == null ? "&8Brak" : p1.getStyledName())
+                        + " &8| #2: " + (p2 == null ? "&8Brak" : p2.getStyledName())));
+            }
+            default -> sender.sendMessage(Text.cc("&8» &e/smpadmin <reset|resetall|set|cooldown|nocd|opmoc|losuj|info>"));
+        }
+        return true;
+    }
+
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
-        String cmd = command.getName().toLowerCase();
-        String last = args.length == 0 ? "" : args[args.length - 1].toLowerCase();
+        String cmd = command.getName().toLowerCase(Locale.ROOT);
+        String last = args.length == 0 ? "" : args[args.length - 1].toLowerCase(Locale.ROOT);
 
         if (cmd.equals("heephcode-smp") && args.length == 1) {
             List<String> opts = new ArrayList<>(List.of("1", "2", "bind", "lista", "hud", "pomoc"));
-            if (sender.hasPermission("heephcode.smp.admin")) opts.add("op");
+            if (sender.hasPermission("heephcode.smp.admin")) { opts.add("op"); opts.add("admin"); }
             for (PowerType pt : PowerType.values()) opts.add(pt.getId());
             return filter(opts, last);
         }
         if (cmd.equals("bind") && args.length == 1) {
             List<String> opts = new ArrayList<>();
-            for (BindMode m : BindMode.values()) {
-                opts.add(String.valueOf(m.getNumber()));
-                opts.add(m.getId());
-            }
+            for (BindMode m : BindMode.values()) { opts.add(String.valueOf(m.getNumber())); opts.add(m.getId()); }
+            return filter(opts, last);
+        }
+        if (cmd.equals("authadmin")) {
+            if (args.length == 1) return filter(List.of("reset", "setpass", "forcelogin", "unregister", "unlock", "info"), last);
+            if (args.length == 2) return filter(onlineNames(), last);
+        }
+        if (cmd.equals("ac")) {
+            if (args.length == 1) return filter(List.of("alerts", "info", "clear", "toggle"), last);
+            if (args.length == 2 && args[0].equalsIgnoreCase("info")) return filter(onlineNames(), last);
+        }
+        if (cmd.equals("chat") && args.length == 1) return filter(List.of("on", "off", "clear"), last);
+        if (cmd.equals("gm") && args.length == 1) return filter(List.of("0", "1", "2", "3"), last);
+        if (cmd.equals("sprawdz") && args.length == 1) {
+            List<String> opts = new ArrayList<>(List.of("ustawgracz", "ustawadmin"));
+            opts.addAll(onlineNames());
             return filter(opts, last);
         }
         if (cmd.equals("smpadmin")) {
-            if (args.length == 1) return filter(List.of("reset", "set", "cooldown", "nocd", "opmoc", "losuj", "info"), last);
-            if (args.length == 2) {
-                List<String> names = new ArrayList<>();
-                for (Player pl : Bukkit.getOnlinePlayers()) names.add(pl.getName());
-                return filter(names, last);
-            }
+            if (args.length == 1) return filter(List.of("reset", "resetall", "set", "cooldown", "nocd", "opmoc", "losuj", "info"), last);
+            if (args.length == 2) return filter(onlineNames(), last);
             if (args.length == 3) return filter(List.of("1", "2"), last);
             if (args.length == 4 && args[0].equalsIgnoreCase("set")) {
-                List<String> ids = Arrays.stream(PowerType.values()).map(PowerType::getId).toList();
-                return filter(ids, last);
+                return filter(Arrays.stream(PowerType.values()).map(PowerType::getId).toList(), last);
             }
         }
+        if (List.of("admin", "ban", "tempban", "banip", "kick", "mute", "unmute", "god", "fly", "heal", "feed", "freeze", "invsee", "ecsee").contains(cmd)
+                && args.length == 1) {
+            return filter(onlineNames(), last);
+        }
         return List.of();
+    }
+
+    private List<String> onlineNames() {
+        List<String> names = new ArrayList<>();
+        for (Player pl : Bukkit.getOnlinePlayers()) names.add(pl.getName());
+        return names;
     }
 
     private List<String> filter(List<String> options, String prefix) {
         List<String> out = new ArrayList<>();
         for (String o : options) {
-            if (o.toLowerCase().startsWith(prefix)) out.add(o);
+            if (o.toLowerCase(Locale.ROOT).startsWith(prefix)) out.add(o);
         }
         return out;
     }
 
-    private int parseSlot(String s) {
-        try {
-            int val = Integer.parseInt(s);
-            return (val == 2) ? 2 : 1;
-        } catch (NumberFormatException e) {
-            return 1;
+    private String joinArgs(String[] args, int from) {
+        if (from >= args.length) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = from; i < args.length; i++) {
+            if (!sb.isEmpty()) sb.append(' ');
+            sb.append(args[i]);
         }
+        return sb.toString();
+    }
+
+    private int parseSlot(String s) {
+        try { return Integer.parseInt(s) == 2 ? 2 : 1; } catch (NumberFormatException e) { return 1; }
     }
 }

@@ -58,12 +58,13 @@ public class SmpGuiManager {
     private static final int[] BIND_SLOTS = {10, 11, 12, 14, 16};
 
     private final HeephCodeSmpPlugin plugin;
+    private final Map<UUID, Long> resetAllConfirm = new HashMap<>();
 
     public SmpGuiManager(HeephCodeSmpPlugin plugin) {
         this.plugin = plugin;
     }
 
-    // ==================== MENU GLOWNE (/heephcode-smp, /moce) ====================
+    // ==================== LATWE MENU GLOWNE (/heephcode-smp, /moce) ====================
     public void openMainMenu(Player p) {
         SmpHolder holder = new SmpHolder(MenuType.MAIN);
         Inventory inv = Bukkit.createInventory(holder, 45, Text.cc("&#FFD32A&l✦ HEEPHCODE SMP &8▸ &fMoce"));
@@ -79,11 +80,11 @@ public class SmpGuiManager {
         // Slot 11: Moc #1
         inv.setItem(11, buildSlotButton(data.getPower(u, 1), 1, bind, canSwitch));
 
-        // Slot 13: Wszystkie Moce (21)
-        inv.setItem(13, makeItem(Material.ENCHANTED_BOOK, "&#FFD32A&l✦ Wszystkie Moce &8(21)", true,
-                "&7Wybierz dowolne 2 moce z &e21 dostępnych&7.",
-                "",
-                "&e▸ Kliknij, aby otworzyć listę"));
+        // Slot 13: Wybierz z 21 mocy (1 klik!)
+        inv.setItem(13, makeItem(Material.ENCHANTED_BOOK, "&#FFD32A&l✦ Wybierz Moce &8(21)", true,
+                "&7Kliknij, aby wybrać dowolne 2 moce!",
+                "&e▸ LPM na moc &8= &fSlot #1",
+                "&b▸ PPM na moc &8= &fSlot #2"));
 
         // Slot 15: Moc #2
         inv.setItem(15, buildSlotButton(data.getPower(u, 2), 2, bind, canSwitch));
@@ -105,11 +106,12 @@ public class SmpGuiManager {
 
         // Slot 33: Panel OP (tylko dla OP) albo Komendy (dla gracza)
         if (p.hasPermission("heephcode.smp.admin")) {
-            inv.setItem(33, makeItem(Material.NETHER_STAR, "&#FFD32A&l👑 Panel OP &8(/smpadmin)", true,
-                    "&7Tryb bez cooldownu, moc OP,",
-                    "&7losowanie mocy i zarządzanie graczami.",
+            inv.setItem(33, makeItem(Material.NETHER_STAR, "&#FFD32A&l👑 Panel OP & Administracja", true,
+                    "&7Zarządzanie mocami, reset do startu,",
+                    "&7AntiCheat, bany, sprawdzanie i login.",
                     "",
-                    "&e▸ Kliknij, aby otworzyć Panel OP"));
+                    "&e▸ LPM: &fPanel OP Mocy (/smpadmin)",
+                    "&b▸ PPM: &fPełna Administracja (/admin)"));
         } else {
             inv.setItem(33, makeItem(Material.PAPER, "&f&lKomendy", false,
                     "&e/moce &8- &7To menu",
@@ -117,9 +119,7 @@ public class SmpGuiManager {
                     "&e/bind &8- &7Zmiana bindow"));
         }
 
-        // Slot 40: Zamknij
         inv.setItem(40, makeItem(Material.RED_STAINED_GLASS_PANE, "&c&lZamknij", false));
-
         p.openInventory(inv);
     }
 
@@ -225,72 +225,75 @@ public class SmpGuiManager {
         p.openInventory(inv);
     }
 
-    // ==================== PANEL OP (/smpadmin) ====================
+    // ==================== PANEL OP MOCY (/smpadmin) ====================
     public void openOpPanel(Player p) {
         if (!p.hasPermission("heephcode.smp.admin")) return;
         SmpHolder holder = new SmpHolder(MenuType.OP_PANEL);
-        Inventory inv = Bukkit.createInventory(holder, 45, Text.cc("&#FFD32A&l👑 PANEL OP &8▸ &fHeephCode SMP"));
+        Inventory inv = Bukkit.createInventory(holder, 54, Text.cc("&#FFD32A&l👑 PANEL OP &8▸ &fUstawienia i Reset"));
         holder.setInventory(inv);
 
-        fillBorder(inv, 45);
+        fillBorder(inv, 54);
 
         boolean noCd = plugin.getData().isOpNoCooldown(p.getUniqueId());
         boolean blockEm = plugin.isElytraMaceBlocked();
         boolean canSwitch = plugin.isSwitchAllowed();
+        boolean authOn = plugin.getAuth().isEnabled();
+        boolean acOn = plugin.getAntiCheat().isEnabled();
 
-        // Slot 10: Tryb bez cooldownu dla OP
+        // Rząd 2: Przełączniki na żywo
         inv.setItem(10, makeItem(noCd ? Material.LIME_DYE : Material.GRAY_DYE,
-                "&#FFD32A&l⚡ Brak Cooldownu (OP): " + (noCd ? "&aWŁĄCZONY" : "&cWYŁĄCZONY"), noCd,
-                "&7Używaj wszystkich swoich mocy",
-                "&7bez czekania na odnowienie (0s).",
-                "",
-                "&e▸ Kliknij, aby przełączyć"));
+                "&#FFD32A&l⚡ Brak Cooldownu (OP): " + (noCd ? "&aON" : "&cOFF"), noCd,
+                "&7Używaj swoich mocy bez czekania (0s)."));
 
-        // Slot 12: Ekskluzywna moc OP - Sad Ostateczny
-        inv.setItem(12, makeItem(Material.NETHER_STAR, "&#FF4757&l👑 Sąd Ostateczny &8(/opmoc)", true,
+        inv.setItem(11, makeItem(Material.NETHER_STAR, "&#FF4757&l👑 Sąd Ostateczny &8(/opmoc)", true,
                 "&7Ekskluzywna moc tylko dla OP!",
-                "&7Krąg 8 piorunów + fala 10 obr. (10m).",
-                "",
-                "&e▸ Kliknij, aby użyć teraz"));
+                "&e▸ Kliknij, aby użyć"));
 
-        // Slot 14: Blokada Elytra + Mace
-        inv.setItem(14, makeItem(Material.MACE, "&#7DF9FF&l🛡 Blokada Elytra + Mace: " + (blockEm ? "&aWŁĄCZONA" : "&cWYŁĄCZONA"), blockEm,
-                "&7Elytra osobno działa normalnie.",
-                "&7Mace osobno działa normalnie.",
-                "&7Łączenie ich razem jest zablokowane.",
-                "",
-                "&e▸ Kliknij, aby przełączyć"));
+        inv.setItem(12, makeItem(Material.MACE, "&#7DF9FF&l🛡 Elytra + Mace: " + (blockEm ? "&aZABLOKOWANE" : "&cDOZWOLONE"), blockEm,
+                "&7Osobno działają normalnie, razem blokada."));
 
-        // Slot 16: Swobodna zmiana mocy
-        inv.setItem(16, makeItem(Material.BOOK, "&f&lZmiana Mocy w GUI: " + (canSwitch ? "&aWŁĄCZONA" : "&cWYŁĄCZONA"), canSwitch,
-                "&7Czy gracze mogą sami zmieniać moce.",
-                "",
-                "&e▸ Kliknij, aby przełączyć"));
+        inv.setItem(13, makeItem(Material.BOOK, "&f&lZmiana Mocy w GUI: " + (canSwitch ? "&aON" : "&cOFF"), canSwitch,
+                "&7Czy gracze mogą sami zmieniać moce."));
 
-        // Slot 29: Globalny reset cooldownow
-        inv.setItem(29, makeItem(Material.CLOCK, "&a&l↻ Reset Cooldownów (Wszyscy)", false,
-                "&7Zeruje czas odnowienia każdemu online.",
-                "",
-                "&e▸ Kliknij, aby zresetować"));
+        inv.setItem(14, makeItem(Material.TRIPWIRE_HOOK, "&#2ED573&l🔑 Login Security: " + (authOn ? "&aON" : "&cOFF"), authOn,
+                "&7Wymaganie /login i /register."));
 
-        // Slot 31: Zarzadzanie graczami online
-        inv.setItem(31, makeItem(Material.PLAYER_HEAD, "&#FFD32A&l👥 Gracze Online &8(" + Bukkit.getOnlinePlayers().size() + ")", false,
-                "&7Podgląd mocy graczy, reset i losowanie.",
-                "",
-                "&e▸ Kliknij, aby otworzyć listę"));
+        inv.setItem(15, makeItem(Material.OBSERVER, "&#FF4757&l⚠ AntiCheat Alerty: " + (acOn ? "&aON" : "&cOFF"), acOn,
+                "&7Tylko powiadomienia do OP (bez auto-banów)."));
 
-        // Slot 33: Losuj moce dla wszystkich (Event Roll)
-        inv.setItem(33, makeItem(Material.ENDER_CHEST, "&#FF9FF3&l🎲 Losuj Moce Wszystkim", true,
-                "&7Losuje każdemu graczowi online",
-                "&7po 2 losowe moce (super na eventy!).",
-                "",
-                "&e▸ Kliknij, aby wylosować"));
+        inv.setItem(16, makeItem(Material.CLOCK, "&a&l↻ Reset Cooldownów (Wszyscy)", false,
+                "&7Zeruje odnowienie każdemu online."));
 
-        inv.setItem(40, makeItem(Material.ARROW, "&e&l◀ Powrót", false));
+        // Rząd 3: Reset do Punktu Startu & Eventy
+        inv.setItem(20, makeItem(Material.COMPASS, "&#7DF9FF&l↻ Reset Siebie do Punktu Startu", true,
+                "&7Czyści Twoje moce, cooldowny i bindy",
+                "&7do stanu nowego gracza i otwiera wybór!",
+                "",
+                "&e▸ Kliknij, aby zresetować swoje konto mocy"));
+
+        inv.setItem(22, makeItem(Material.ENDER_CHEST, "&#FF9FF3&l🎲 Losuj Moce Wszystkim", true,
+                "&7Losuje każdemu graczowi online po 2 moce!"));
+
+        inv.setItem(24, makeItem(Material.TNT, "&c&l⚠ Reset WSZYSTKICH do Punktu Startu", false,
+                "&7Czyści moce i bindy KAŻDEMU graczowi!",
+                "&c▸ Kliknij 2x w ciągu 5s, aby potwierdzić"));
+
+        // Rząd 4: Szybkie przejścia do systemów
+        inv.setItem(30, makeItem(Material.PLAYER_HEAD, "&#FFD32A&l👥 Gracze Mocy Online", false,
+                "&7Szybki reset/losowanie mocy graczy"));
+
+        inv.setItem(31, makeItem(Material.COMMAND_BLOCK, "&#FFD32A&l⚙ Pełna Administracja &8(/admin)", true,
+                "&7Bany, Mute, Sprawdzanie, Vanish,",
+                "&7God, EQ, Reset Loginu, Pogoda"));
+
+        inv.setItem(32, makeItem(Material.BELL, "&#FF4757&l⚠ Panel AntiCheat &8(/ac)", false,
+                "&7Podgląd alertów graczy online"));
+
+        inv.setItem(49, makeItem(Material.ARROW, "&e&l◀ Powrót do Menu Mocy", false));
         p.openInventory(inv);
     }
 
-    // ==================== OP LISTA GRACZY ONLINE ====================
+    // ==================== OP LISTA GRACZY ONLINE (MOCE) ====================
     public void openOpPlayersGui(Player p) {
         if (!p.hasPermission("heephcode.smp.admin")) return;
         SmpHolder holder = new SmpHolder(MenuType.OP_PLAYERS);
@@ -303,9 +306,7 @@ public class SmpGuiManager {
         int idx = 0;
         for (Player target : Bukkit.getOnlinePlayers()) {
             if (idx >= 28) break;
-            int row = 1 + (idx / 7);
-            int col = 1 + (idx % 7);
-            int guiSlot = row * 9 + col;
+            int guiSlot = (1 + (idx / 7)) * 9 + (1 + (idx % 7));
 
             PowerType p1 = data.getPower(target.getUniqueId(), 1);
             PowerType p2 = data.getPower(target.getUniqueId(), 2);
@@ -319,7 +320,7 @@ public class SmpGuiManager {
                         Text.cc("&7Slot #2: " + (p2 == null ? "&8Brak" : p2.getStyledName())),
                         Text.cc(""),
                         Text.cc("&a▸ LPM: &fReset cooldownów"),
-                        Text.cc("&c▸ PPM: &fWyczyść moce"),
+                        Text.cc("&c▸ PPM: &fReset do punktu startu"),
                         Text.cc("&d▸ Shift+LPM: &fWylosuj 2 losowe moce")
                 ));
                 head.setItemMeta(sm);
@@ -366,7 +367,8 @@ public class SmpGuiManager {
                 } else if (slot == 33) {
                     if (p.hasPermission("heephcode.smp.admin")) {
                         clickSound(p);
-                        openOpPanel(p);
+                        if (e.isRightClick()) plugin.getAdmin().openMainAdminGui(p);
+                        else openOpPanel(p);
                     } else {
                         p.closeInventory();
                         plugin.sendHelp(p);
@@ -411,8 +413,14 @@ public class SmpGuiManager {
                 p.sendMessage(Text.cc("&8» &fSlot #" + targetSlot + ": " + picked.getStyledName()
                         + " &8(" + bm.getSlotShort(targetSlot) + " • " + picked.getCooldownSeconds() + "s)"));
 
-                if (holder.getType() == MenuType.CATALOG) openCatalogGui(p);
-                else openMainMenu(p);
+                if (holder.getType() == MenuType.CATALOG) {
+                    openCatalogGui(p);
+                } else if (targetSlot == 1 && data.getPower(u, 2) == null) {
+                    // Łatwe płynne przejście do wyboru drugiej mocy przy pierwszym wejściu!
+                    openSlotSelectGui(p, 2);
+                } else {
+                    openMainMenu(p);
+                }
             }
 
             case BINDS -> {
@@ -428,42 +436,77 @@ public class SmpGuiManager {
 
             case OP_PANEL -> {
                 if (!p.hasPermission("heephcode.smp.admin")) { p.closeInventory(); return; }
-                if (slot == 40) { clickSound(p); openMainMenu(p); return; }
-                if (slot == 10) {
-                    boolean nowOn = data.toggleOpNoCooldown(u);
-                    clickSound(p);
-                    p.sendMessage(Text.cc("&8» &eBrak Cooldownu (OP): " + (nowOn ? "&aWŁĄCZONY" : "&cWYŁĄCZONY")));
-                    openOpPanel(p);
-                } else if (slot == 12) {
-                    p.closeInventory();
-                    plugin.getExecutor().executeOpUltimate(p);
-                } else if (slot == 14) {
-                    boolean next = !plugin.isElytraMaceBlocked();
-                    plugin.getConfig().set("block-elytra-mace", next);
-                    plugin.saveConfig();
-                    clickSound(p);
-                    p.sendMessage(Text.cc("&8» &eBlokada Elytra + Mace: " + (next ? "&aWŁĄCZONA" : "&cWYŁĄCZONA")));
-                    openOpPanel(p);
-                } else if (slot == 16) {
-                    boolean next = !plugin.isSwitchAllowed();
-                    plugin.getConfig().set("allow-power-switch", next);
-                    plugin.saveConfig();
-                    clickSound(p);
-                    p.sendMessage(Text.cc("&8» &eZmiana mocy w GUI: " + (next ? "&aWŁĄCZONA" : "&cWYŁĄCZONA")));
-                    openOpPanel(p);
-                } else if (slot == 29) {
-                    data.resetAllCooldowns();
-                    p.playSound(p.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.8f, 1.4f);
-                    p.sendMessage(Text.cc("&8» &aZresetowano cooldowny wszystkim graczom!"));
-                    openOpPanel(p);
-                } else if (slot == 31) {
-                    clickSound(p);
-                    openOpPlayersGui(p);
-                } else if (slot == 33) {
-                    assignRandomPowersToAll();
-                    p.playSound(p.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.8f, 1.2f);
-                    p.sendMessage(Text.cc("&8» &dWylosowano 2 losowe moce wszystkim graczom online!"));
-                    openOpPanel(p);
+                if (slot == 49) { clickSound(p); openMainMenu(p); return; }
+                switch (slot) {
+                    case 10 -> {
+                        boolean nowOn = data.toggleOpNoCooldown(u);
+                        clickSound(p);
+                        p.sendMessage(Text.cc("&8» &eBrak Cooldownu (OP): " + (nowOn ? "&aON" : "&cOFF")));
+                        openOpPanel(p);
+                    }
+                    case 11 -> { p.closeInventory(); plugin.getExecutor().executeOpUltimate(p); }
+                    case 12 -> {
+                        boolean next = !plugin.isElytraMaceBlocked();
+                        plugin.getConfig().set("block-elytra-mace", next);
+                        plugin.saveConfig();
+                        clickSound(p);
+                        openOpPanel(p);
+                    }
+                    case 13 -> {
+                        boolean next = !plugin.isSwitchAllowed();
+                        plugin.getConfig().set("allow-power-switch", next);
+                        plugin.saveConfig();
+                        clickSound(p);
+                        openOpPanel(p);
+                    }
+                    case 14 -> {
+                        boolean next = !plugin.getAuth().isEnabled();
+                        plugin.getConfig().set("auth.enabled", next);
+                        plugin.saveConfig();
+                        clickSound(p);
+                        openOpPanel(p);
+                    }
+                    case 15 -> {
+                        plugin.getAntiCheat().setEnabled(!plugin.getAntiCheat().isEnabled());
+                        clickSound(p);
+                        openOpPanel(p);
+                    }
+                    case 16 -> {
+                        data.resetAllCooldowns();
+                        p.playSound(p.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.8f, 1.4f);
+                        p.sendMessage(Text.cc("&8» &aZresetowano cooldowny wszystkim graczom!"));
+                        openOpPanel(p);
+                    }
+                    case 20 -> {
+                        data.resetPlayerToStart(u);
+                        p.playSound(p.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.9f, 1.2f);
+                        p.sendMessage(Text.cc("&8» &aZresetowano Twoje moce do punktu startu!"));
+                        openSlotSelectGui(p, 1);
+                    }
+                    case 22 -> {
+                        assignRandomPowersToAll();
+                        p.playSound(p.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.8f, 1.2f);
+                        p.sendMessage(Text.cc("&8» &dWylosowano po 2 moce wszystkim graczom!"));
+                        openOpPanel(p);
+                    }
+                    case 24 -> {
+                        long now = System.currentTimeMillis();
+                        Long prev = resetAllConfirm.get(u);
+                        if (prev != null && (now - prev) <= 5000L) {
+                            resetAllConfirm.remove(u);
+                            data.resetAllToStart();
+                            p.playSound(p.getLocation(), Sound.ENTITY_WITHER_BREAK_BLOCK, 0.8f, 1.1f);
+                            Bukkit.broadcast(Text.cc("&8» &#FFD32A&lRESET MOCY &8| &fWszystkie moce zostały zresetowane do punktu startu! Wpisz &e/moce&f."));
+                            openOpPanel(p);
+                        } else {
+                            resetAllConfirm.put(u, now);
+                            p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.8f, 0.9f);
+                            p.sendMessage(Text.cc("&8» &cKliknij ponownie w ciągu 5s, aby potwierdzić pełny reset WSZYSTKICH graczy!"));
+                        }
+                    }
+                    case 30 -> { clickSound(p); openOpPlayersGui(p); }
+                    case 31 -> { clickSound(p); plugin.getAdmin().openMainAdminGui(p); }
+                    case 32 -> { clickSound(p); plugin.getAntiCheat().openAcGui(p); }
                 }
             }
 
@@ -479,11 +522,9 @@ public class SmpGuiManager {
                     assignRandomPowers(target);
                     p.sendMessage(Text.cc("&8» &dWylosowano nowe moce dla &f" + target.getName()));
                 } else if (e.isRightClick()) {
-                    data.setPower(targetId, 1, null);
-                    data.setPower(targetId, 2, null);
-                    data.setCooldownEnd(targetId, 1, 0L);
-                    data.setCooldownEnd(targetId, 2, 0L);
-                    p.sendMessage(Text.cc("&8» &cWyczyszczono moce gracza &f" + target.getName()));
+                    data.resetPlayerToStart(targetId);
+                    p.sendMessage(Text.cc("&8» &cZresetowano &f" + target.getName() + " &cdo punktu startu!"));
+                    target.sendMessage(Text.cc("&8» &eTwoje moce zostały zresetowane do punktu startu! Wybierz je w &f/moce&e."));
                 } else {
                     data.setCooldownEnd(targetId, 1, 0L);
                     data.setCooldownEnd(targetId, 2, 0L);

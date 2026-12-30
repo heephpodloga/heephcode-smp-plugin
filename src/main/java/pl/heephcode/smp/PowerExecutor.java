@@ -70,6 +70,9 @@ public class PowerExecutor {
         }
 
         if (execute(player, power)) {
+            if (plugin.getAntiCheat() != null) {
+                plugin.getAntiCheat().grantGrace(player.getUniqueId(), 5000L);
+            }
             if (!noCd) {
                 data.setCooldownEnd(player.getUniqueId(), slot, now + power.getCooldownMillis());
             }

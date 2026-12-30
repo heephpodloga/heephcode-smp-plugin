@@ -1,15 +1,51 @@
-# Konfiguracja HeephCodeSMP v3.0.0
-# Czy gracze mogą zmieniać moce w GUI /heephcode-smp (/moce)
+# ==========================================
+# Konfiguracja HeephCodeSMP v4.0.0
+# ==========================================
+
+# --- MOCE I BINDY ---
 allow-power-switch: true
+default-bind-mode: f_2shift
+double-shift-window-ms: 400
 
-# Blokada łączenia Elytry + Mace (osobno Elytra i Mace działają normalnie!)
+# --- BLOKADA ELYTRA + MACE ---
 block-elytra-mace: true
-
-# Czas (ms) po zakończeniu lotu Elytrą, przez który nie można uderzyć Mace (blokuje hot-swap w locie)
 elytra-mace-swap-grace-ms: 3000
 
-# Domyślny układ bindów: f_2shift | shift_ppm_2shift | f_shiftf | klasyczny | komendy
-default-bind-mode: f_2shift
+# --- LOGIN SECURITY ---
+auth:
+  enabled: true
+  # Czas (w sekundach) na zalogowanie się po wejściu
+  login-timeout-seconds: 60
+  # Maksymalna liczba błędnych haseł zanim nastąpi chwilowa blokada (ochrona brute-force)
+  max-failed-attempts: 5
+  # Czas blokady (w sekundach) po przekroczeniu błędnych haseł
+  lockout-seconds: 180
+  # Maksymalna liczba kont z jednego IP (0 = bez limitu)
+  max-accounts-per-ip: 3
+  # Minimalna długość hasła
+  min-password-length: 4
 
-# Okno czasowe (ms) na wykrycie 2x Shift
-double-shift-window-ms: 400
+# --- SMART ANTICHEAT (TYLKO ALERTY DO OP — ZERO AUTO-BANÓW!) ---
+anticheat:
+  enabled: true
+  # Minimalny odstęp (ms) między kolejnymi alertami tej samej kategorii dla jednego gracza
+  alert-cooldown-ms: 4000
+  # Próg bloków/s dla twardych bloków (bez Eff V + Haste II)
+  hard-blocks-per-sec-base: 12
+  # Próg bloków/s dla twardych bloków (z Eff V + Haste II — fizyczny limit 20 TPS + zapas)
+  hard-blocks-per-sec-max: 24
+  # Próg wszystkich bloków/s (nawet miękkich)
+  total-blocks-per-sec-max: 28
+  # Próg stawiania bloków/s (FastPlace)
+  place-blocks-per-sec-max: 15
+  # Próg CPS (AutoClicker)
+  max-cps: 20
+  # Próg dystansu uderzenia od hitboxa (Reach)
+  max-reach: 3.45
+  # Próg rud diamentów / ancient debris w ciągu 3 minut (X-Ray alert)
+  xray-diamonds-3min: 16
+  xray-debris-3min: 8
+
+# --- ADMINISTRACJA ---
+admin:
+  ban-contact: "&7Odwołanie od bana napisz do administracji."

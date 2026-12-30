@@ -129,6 +129,27 @@ public class PlayerDataManager {
         cooldowns.clear();
     }
 
+    public void resetPlayerToStart(UUID uuid) {
+        config.set(uuid.toString(), null);
+        save();
+        cooldowns.remove(uuid);
+        opNoCooldown.remove(uuid);
+        clearTransient(uuid);
+    }
+
+    public void resetAllToStart() {
+        for (String key : new java.util.ArrayList<>(config.getKeys(false))) {
+            config.set(key, null);
+        }
+        save();
+        cooldowns.clear();
+        opNoCooldown.clear();
+        fallImmunity.clear();
+        reflectUntil.clear();
+        meteorSlamUntil.clear();
+        meteorLaunchedAt.clear();
+    }
+
     public void setFallImmunity(UUID uuid, long untilMillis) {
         fallImmunity.put(uuid, untilMillis);
     }
