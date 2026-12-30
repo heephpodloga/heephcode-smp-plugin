@@ -1,5 +1,5 @@
 # ==========================================
-# Konfiguracja HeephCodeSMP v5.0.0
+# Konfiguracja HeephCodeSMP v6.0.0
 # ==========================================
 
 # Gracze z automatycznym pełnym dostępem do całego pluginu (nawet bez /op)
@@ -7,32 +7,27 @@ owners:
   - "Heeph_"
 
 # --- MOCE, SLOTY I BINDY ---
-# Ile slotów ma nowy gracz na starcie (1 = drugi slot ukryty aż do odblokowania!)
 start-slots: 1
-# Czy wejście do Netheru automatycznie odblokowuje Slot #2
 nether-unlocks-slot2: true
-# Czy gracze mogą zmieniać moce w GUI /wybierz
 allow-power-switch: true
-default-bind-mode: f_2shift
+# Domyślne bindy (można ustawić dowolny przycisk przez /bind <overworld|nether> <przycisk>):
+# f | shift+f | q | shift+q | 2xshift | shift+ppm | shift+lpm | ppm | pasek | brak
+default-bind-slot1: "f"
+default-bind-slot2: "2xshift"
 double-shift-window-ms: 400
 
 # --- PRZEDMIOTY MOCY NA PASKU (/pasek) ---
 hotbar-items:
-  # Czy nowy gracz ma domyślnie przedmiot mocy na pasku (prawy klik = użyj mocy!)
   enabled-by-default: true
-  # Domyślny slot na pasku dla Mocy #1 (1-9, domyślnie 9 = skrajny prawy)
   default-slot-1: 9
-  # Domyślny slot na pasku dla Mocy #2 (1-9, domyślnie 8)
   default-slot-2: 8
 
-# --- PACZKA TEKSTUR (TXT MOCY) ---
+# --- PACZKA TEKSTUR (TXT v2: 28 MOCY + HUD KWADRACIKI & COOLDOWN) ---
 resource-pack:
-  # Czy automatycznie proponować graczom pobranie TXT przy wejściu
   auto-send: true
-  # Czy ikony mocy w GUI i na pasku mają używać customowych tekstur z TXT
   use-custom-textures: true
   url: "https://raw.githubusercontent.com/heephpodloga/heephcode-smp-plugin/main/HeephCode-SMP-TXT.zip"
-  sha1: "0e04288ba3e9bddbc03d45e0b7858e26928230e3"
+  sha1: "7ee8f371ade62ce0553312a6f19840ef1dc5261f"
 
 # --- BLOKADA ELYTRA + MACE ---
 block-elytra-mace: true

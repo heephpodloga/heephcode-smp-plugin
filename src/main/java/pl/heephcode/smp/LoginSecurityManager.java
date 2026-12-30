@@ -57,6 +57,7 @@ public class LoginSecurityManager implements Listener {
 
     private final Set<UUID> authenticated = ConcurrentHashMap.newKeySet();
     private final Map<UUID, Long> joinTimestamps = new ConcurrentHashMap<>();
+    private final Map<UUID, Boolean> prevAllowFlight = new ConcurrentHashMap<>();
     private final Map<String, UUID> activeLowerNames = new ConcurrentHashMap<>();
     private final Map<String, Integer> failedAttempts = new ConcurrentHashMap<>();
     private final Map<String, Long> lockouts = new ConcurrentHashMap<>();
@@ -114,6 +115,48 @@ public class LoginSecurityManager implements Listener {
                 : "unknown";
     }
 
+    /** Bezpiecznie stawia gracza na ziemi przed logowaniem i tymczasowo chroni przed kickiem za "Flying is not enabled"! */
+    private void prepareSafeLoginPosition(Player p) {
+        prevAllowFlight.putIfAbsent(p.getUniqueId(), p.getAllowFlight());
+        p.setAllowFlight(true);
+        p.setFallDistance(0f);
+
+        Location loc = p.getLocation().clone();
+        if (loc.getWorld() == null) return;
+
+        // Jeśli gracz jest w powietrzu (np. wylogował się podczas skoku/Elytry), sprowadź go bezpiecznie na pierwszy solidny blok pod nim!
+        if (!loc.clone().subtract(0, 0.3, 0).getBlock().getType().isSolid()) {
+            int minY = loc.getWorld().getMinHeight();
+            int startY = loc.getBlockY();
+            Location ground = null;
+            for (int y = startY; y >= minY; y--) {
+                var below = loc.getWorld().getBlockAt(loc.getBlockX(), y, loc.getBlockZ());
+                var feet = loc.getWorld().getBlockAt(loc.getBlockX(), y + 1, loc.getBlockZ());
+                var head = loc.getWorld().getBlockAt(loc.getBlockX(), y + 2, loc.getBlockZ());
+                if (below.getType().isSolid() && !feet.getType().isSolid() && !head.getType().isSolid()) {
+                    ground = new Location(loc.getWorld(), loc.getX(), y + 1.0, loc.getZ(), loc.getYaw(), loc.getPitch());
+                    break;
+                }
+            }
+            if (ground == null) {
+                int topY = loc.getWorld().getHighestBlockYAt(loc.getBlockX(), loc.getBlockZ());
+                ground = new Location(loc.getWorld(), loc.getX(), topY + 1.0, loc.getZ(), loc.getYaw(), loc.getPitch());
+            }
+            p.teleport(ground);
+            p.setFallDistance(0f);
+        }
+    }
+
+    private void restoreFlightAfterLogin(Player p) {
+        Boolean prev = prevAllowFlight.remove(p.getUniqueId());
+        if (prev != null && p.getGameMode() != org.bukkit.GameMode.CREATIVE && p.getGameMode() != org.bukkit.GameMode.SPECTATOR) {
+            p.setAllowFlight(prev);
+            if (!prev) p.setFlying(false);
+        }
+        p.setFallDistance(0f);
+        plugin.getData().setFallImmunity(p.getUniqueId(), System.currentTimeMillis() + 2500L);
+    }
+
     private void tickUnauthenticated() {
         if (!isEnabled()) return;
         long now = System.currentTimeMillis();
@@ -147,14 +190,12 @@ public class LoginSecurityManager implements Listener {
         String lower = key(name);
         String ip = e.getAddress() != null ? e.getAddress().getHostAddress() : "unknown";
 
-        // 1. Blokada wejscia na konto juz bedace online (ochrona przed wyrzuceniem/przejeciem sesji!)
         if (activeLowerNames.containsKey(lower)) {
             e.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER,
                     Text.cc("&c&lKONTO JEST JUŻ ONLINE!\n\n&7Gracz &f" + name + " &7jest aktualnie zalogowany na serwerze.\n&7Nikt nie może wejść na aktywną sesję."));
             return;
         }
 
-        // 2. Blokada brute-force (tymczasowy lockout po zbyt wielu blednych haslach)
         Long lockedUntil = lockouts.get(lower + "|" + ip);
         if (lockedUntil != null && System.currentTimeMillis() < lockedUntil) {
             long rem = Math.max(1L, (lockedUntil - System.currentTimeMillis()) / 1000L);
@@ -163,7 +204,6 @@ public class LoginSecurityManager implements Listener {
             return;
         }
 
-        // 3. Scisla zgodnosc wielkosci liter nicku (nie pozwala wejsc jako hEePh na konto Heeph!)
         synchronized (this) {
             String exact = authCfg.getString("accounts." + lower + ".exact_name");
             if (exact != null && !exact.equals(name)) {
@@ -184,6 +224,7 @@ public class LoginSecurityManager implements Listener {
 
         authenticated.remove(p.getUniqueId());
         joinTimestamps.put(p.getUniqueId(), System.currentTimeMillis());
+        prepareSafeLoginPosition(p);
         p.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, 20 * 120, 0, false, false));
 
         if (isRegistered(p.getName())) {
@@ -198,6 +239,7 @@ public class LoginSecurityManager implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent e) {
         Player p = e.getPlayer();
+        restoreFlightAfterLogin(p);
         authenticated.remove(p.getUniqueId());
         joinTimestamps.remove(p.getUniqueId());
         activeLowerNames.remove(key(p.getName()), p.getUniqueId());
@@ -210,7 +252,7 @@ public class LoginSecurityManager implements Listener {
         if (isAuthenticated(e.getPlayer())) return;
         Location from = e.getFrom();
         Location to = e.getTo();
-        if (from.getX() != to.getX() || from.getY() != to.getY() || from.getZ() != to.getZ()) {
+        if (from.getX() != to.getX() || from.getZ() != to.getZ() || to.getY() > from.getY()) {
             Location stay = from.clone();
             stay.setYaw(to.getYaw());
             stay.setPitch(to.getPitch());
@@ -390,6 +432,7 @@ public class LoginSecurityManager implements Listener {
         if (!isEnabled()) return;
         authenticated.remove(p.getUniqueId());
         joinTimestamps.put(p.getUniqueId(), System.currentTimeMillis());
+        prepareSafeLoginPosition(p);
         p.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, 20 * 120, 0, false, false));
         p.sendMessage(Text.cc("&8» &eWylogowano. Wpisz &f/login <hasło>&e, aby wrócić."));
     }
@@ -397,12 +440,16 @@ public class LoginSecurityManager implements Listener {
     private void completeLogin(Player p, String title, String subtitle) {
         authenticated.add(p.getUniqueId());
         joinTimestamps.remove(p.getUniqueId());
+        restoreFlightAfterLogin(p);
         p.removePotionEffect(PotionEffectType.BLINDNESS);
         p.playSound(p.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.8f, 1.35f);
         Text.title(p, title, subtitle, 150, 1500, 350);
         p.sendMessage(Text.cc("&8» &aZalogowano pomyślnie!"));
 
         // Po zalogowaniu: zsynchronizuj pasek mocy lub otwórz osobny GUI wyboru mocy (wybiera -> zamyka -> gra!)
+        if (plugin.getData().getPower(p.getUniqueId(), 1) == null) {
+            plugin.getData().setPickingFirstPower(p.getUniqueId(), true);
+        }
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             if (!p.isOnline() || !isAuthenticated(p)) return;
             if (plugin.getData().getPower(p.getUniqueId(), 1) == null) {
@@ -502,6 +549,7 @@ public class LoginSecurityManager implements Listener {
         if (online != null && isEnabled()) {
             authenticated.remove(online.getUniqueId());
             joinTimestamps.put(online.getUniqueId(), System.currentTimeMillis());
+            prepareSafeLoginPosition(online);
             online.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, 20 * 120, 0, false, false));
             online.sendMessage(Text.cc("&8» &eOP zresetował Twoje logowanie! Zarejestruj się ponownie: &a/register <hasło> <powtórz>"));
             Text.title(online, "&#2ED573&lZAREJESTRUJ SIĘ", "&f/register <hasło> <powtórz>", 150, 3000, 350);

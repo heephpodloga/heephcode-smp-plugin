@@ -1,16 +1,16 @@
 name: HeephCodeSMP
-version: 5.0.0
+version: 6.0.0
 main: pl.heephcode.smp.HeephCodeSmpPlugin
 api-version: '1.21'
 author: heephcode.gg
-description: 21 supermocy z TXT i przedmiotami na pasku, osobny GUI wyboru, Login Security, Smart AntiCheat i pełna Administracja
+description: 28 supermocy z TXT + HUD kwadraciki, dowolne bindy na każdy przycisk, /zglos, Login Security, Smart AntiCheat i Administracja
 commands:
   heephcode-smp:
     description: Panel główny SMP (moce, pasek, bindy, TXT)
     aliases: [moce, moc, smp, supermoce]
     usage: /heephcode-smp [1|2|wybierz|pasek|bind|txt|<nazwa>]
   wybierz:
-    description: Osobny GUI do szybkiego wyboru mocy
+    description: Osobny GUI do wyboru z 28 mocy
     aliases: [wybierzmoc, wybierzmocy]
     usage: /wybierz [1|2]
   pasek:
@@ -18,21 +18,29 @@ commands:
     aliases: [pasekmocy, hotbar]
     usage: /pasek [1-9|on|off]
   txt:
-    description: Pobiera i nakłada paczkę tekstur HeephCode SMP (TXT)
+    description: Pobiera i nakłada paczkę tekstur HeephCode SMP (TXT v2)
     aliases: [tekstury, pack]
     usage: /txt
   m1:
-    description: Używa mocy ze Slotu #1
+    description: Używa mocy ze Slotu #1 (Overworld)
     aliases: [moc1, uzyj1]
     usage: /m1
   m2:
-    description: Używa mocy ze Slotu #2
+    description: Używa mocy ze Slotu #2 (Nether)
     aliases: [moc2, uzyj2]
     usage: /m2
   bind:
-    description: Wybór bindow klawiszowych
+    description: Ustawia dowolny przycisk pod wybraną moc (np. /bind overworld f)
     aliases: [bindy, mocbind]
-    usage: /bind [1-5]
+    usage: /bind [overworld|nether|1|2] [f|shift+f|q|shift+q|2xshift|shift+ppm|shift+lpm|ppm|pasek|brak]
+  zglos:
+    description: Zgłasza gracza do administracji
+    aliases: [report]
+    usage: /zglos <gracz> <powód>
+  zgloszenia:
+    description: Panel otwartych zgłoszeń graczy dla administracji
+    aliases: [heephcode-zgloszenia, reports]
+    usage: /zgloszenia
   smpadmin:
     description: Panel OP mocy, odblokowanie slotu i reset do startu
     aliases: [heephmoce, oppanel]

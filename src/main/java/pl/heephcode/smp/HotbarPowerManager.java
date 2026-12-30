@@ -212,7 +212,7 @@ public class HotbarPowerManager implements Listener {
                     "&7Konfiguruj pasek dla Slotu Mocy #" + other));
         } else {
             inv.setItem(22, uiItem(Material.PAINTING, "&#FFD32A&l🎨 Paczka Tekstur (TXT)", true,
-                    "&7Pobierz tekstury 21 mocy, żeby przedmioty",
+                    "&7Pobierz tekstury 28 mocy, żeby przedmioty",
                     "&7na pasku miały własne unikalne ikony!",
                     "",
                     "&e▸ Kliknij, aby załadować TXT (/txt)"));
@@ -225,7 +225,7 @@ public class HotbarPowerManager implements Listener {
         inv.setItem(27, uiItem(Material.ARROW, "&e&l◀ Powrót do Menu", false));
         if (unlocked >= 2) {
             inv.setItem(31, uiItem(Material.PAINTING, "&#FFD32A&l🎨 Pobierz TXT Mocy &8(/txt)", true,
-                    "&7Nakłada tekstury wszystkich 21 mocy"));
+                    "&7Nakłada tekstury wszystkich 28 mocy"));
         }
         inv.setItem(35, uiItem(Material.RED_STAINED_GLASS_PANE, "&c&lZamknij", false));
 

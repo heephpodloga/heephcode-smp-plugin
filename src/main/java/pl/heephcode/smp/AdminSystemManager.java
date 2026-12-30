@@ -60,7 +60,8 @@ public class AdminSystemManager implements Listener {
         PLAYERS,
         TARGET,
         BANS,
-        CHECK_VERDICT
+        CHECK_VERDICT,
+        REPORTS
     }
 
     public static class AdminHolder implements InventoryHolder {
@@ -68,6 +69,7 @@ public class AdminSystemManager implements Listener {
         private final UUID targetUuid;
         private final Map<Integer, UUID> playerSlots = new HashMap<>();
         private final Map<Integer, String> banSlots = new HashMap<>();
+        private final Map<Integer, Integer> reportSlots = new HashMap<>();
         private Inventory inventory;
 
         public AdminHolder(AdminMenu type, UUID targetUuid) {
@@ -79,6 +81,7 @@ public class AdminSystemManager implements Listener {
         public UUID getTargetUuid() { return targetUuid; }
         public Map<Integer, UUID> getPlayerSlots() { return playerSlots; }
         public Map<Integer, String> getBanSlots() { return banSlots; }
+        public Map<Integer, Integer> getReportSlots() { return reportSlots; }
         void setInventory(Inventory inv) { this.inventory = inv; }
         @Override
         public Inventory getInventory() { return inventory; }
@@ -112,6 +115,8 @@ public class AdminSystemManager implements Listener {
     private final Set<UUID> godMode = ConcurrentHashMap.newKeySet();
     private final Set<UUID> frozen = ConcurrentHashMap.newKeySet();
     private final Map<UUID, CheckSession> checkSessions = new ConcurrentHashMap<>();
+    private final Map<UUID, Long> reportCd = new ConcurrentHashMap<>();
+    private final java.text.SimpleDateFormat reportDateFmt = new java.text.SimpleDateFormat("dd.MM HH:mm");
     private boolean chatEnabled = true;
 
     public AdminSystemManager(HeephCodeSmpPlugin plugin) {
@@ -587,6 +592,8 @@ public class AdminSystemManager implements Listener {
                 "&7Brak CD, Sąd Ostateczny, Reset do Startu,", "&7Blokada Elytra+Mace, Losowanie"));
         inv.setItem(33, item(Material.TRIPWIRE_HOOK, "&#2ED573&l🔑 Login Security: " + (plugin.getAuth().isEnabled() ? "&aON" : "&cOFF"),
                 "&7Włącz/wyłącz wymaganie /login i /register", "&7Reset loginu gracza: w Gracze Online"));
+        inv.setItem(34, item(Material.WRITABLE_BOOK, "&#FF6348&l📩 Zgłoszenia &8(/zgloszenia)",
+                "&7Otwarte zgłoszenia graczy z /zglos", "&7Kliknij, aby otworzyć listę"));
 
         inv.setItem(49, item(Material.RED_STAINED_GLASS_PANE, "&c&lZamknij"));
         p.openInventory(inv);
@@ -777,6 +784,7 @@ public class AdminSystemManager implements Listener {
                         p.sendMessage(Text.cc("&8» &fLogin Security: " + (next ? "&aWŁĄCZONY" : "&cWYŁĄCZONY")));
                         openMainAdminGui(p);
                     }
+                    case 34 -> openReportsGui(p);
                     case 49 -> p.closeInventory();
                 }
                 p.playSound(p.getLocation(), Sound.UI_BUTTON_CLICK, 0.7f, 1.15f);
@@ -841,7 +849,119 @@ public class AdminSystemManager implements Listener {
                 else if (s == 14) { p.closeInventory(); finishCheckBan(p, tid, 14L * 86400L, "CHEATY"); }
                 else if (s == 16) { p.closeInventory(); finishCheckBan(p, tid, 30L * 86400L, "BRAK WSPÓŁPRACY"); }
             }
+            case REPORTS -> {
+                if (s == 45) { openMainAdminGui(p); return; }
+                if (s == 49) { p.closeInventory(); return; }
+                Integer repId = holder.getReportSlots().get(s);
+                if (repId == null) return;
+                String targetName = cfg.getString("reports.open." + repId + ".target", "");
+                if (e.isShiftClick() && e.isRightClick()) {
+                    synchronized (this) {
+                        cfg.set("reports.open." + repId, null);
+                        save();
+                    }
+                    p.sendMessage(Text.cc("&8» &aZamknięto zgłoszenie #" + repId + "."));
+                    openReportsGui(p);
+                } else if (e.isRightClick()) {
+                    Player target = Bukkit.getPlayerExact(targetName);
+                    if (target == null) { p.sendMessage(Text.cc("&8» &cGracz &f" + targetName + " &cnie jest online!")); return; }
+                    p.closeInventory();
+                    startCheck(p, target);
+                } else {
+                    Player target = Bukkit.getPlayerExact(targetName);
+                    if (target == null) { p.sendMessage(Text.cc("&8» &cGracz &f" + targetName + " &cnie jest online!")); return; }
+                    p.closeInventory();
+                    p.teleport(target.getLocation());
+                    p.sendMessage(Text.cc("&8» &aPrzeteleportowano do &f" + target.getName() + "&a!"));
+                }
+            }
         }
+    }
+
+    // ==================== SYSTEM ZGLOSZEN (/zglos i /zgloszenia) ====================
+
+    public void handleReport(Player reporter, String targetName, String reason) {
+        long now = System.currentTimeMillis();
+        long rem = (reportCd.getOrDefault(reporter.getUniqueId(), 0L) - now + 999L) / 1000L;
+        if (rem > 0 && !plugin.isAdmin(reporter)) {
+            reporter.sendMessage(Text.cc("&8» &cOdczekaj &e" + rem + "s &cprzed kolejnym zgłoszeniem!"));
+            return;
+        }
+        reportCd.put(reporter.getUniqueId(), now + 60_000L);
+
+        int id;
+        String dateStr = reportDateFmt.format(new java.util.Date(now));
+        synchronized (this) {
+            id = cfg.getInt("reports.next_id", 1);
+            cfg.set("reports.next_id", id + 1);
+            cfg.set("reports.open." + id + ".reporter", reporter.getName());
+            cfg.set("reports.open." + id + ".target", targetName);
+            cfg.set("reports.open." + id + ".reason", reason);
+            cfg.set("reports.open." + id + ".date", dateStr);
+            save();
+        }
+
+        Component tpBtn = Text.cc(" &8[&#7DF9FFTP&8]")
+                .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/tp " + targetName));
+        Component ssBtn = Text.cc(" &8[&#FF4757Sprawdź&8]")
+                .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/sprawdz " + targetName));
+        Component guiBtn = Text.cc(" &8[&#FFD32AZgłoszenia&8]")
+                .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/zgloszenia"));
+
+        Component alert = Text.cc("&8[&c&lZGŁOSZENIE #" + id + "&8] &f" + reporter.getName()
+                + " &7zgłosił &c" + targetName + " &8(&e" + reason + "&8)")
+                .append(tpBtn).append(ssBtn).append(guiBtn);
+
+        for (Player op : Bukkit.getOnlinePlayers()) {
+            if (plugin.isAdmin(op)) {
+                op.sendMessage(alert);
+                op.playSound(op.getLocation(), Sound.BLOCK_NOTE_BLOCK_BELL, 0.9f, 1.5f);
+            }
+        }
+        reporter.playSound(reporter.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.8f, 1.3f);
+        reporter.sendMessage(Text.cc("&8» &aZgłoszenie gracza &c" + targetName + " &azostało wysłane do administracji!"));
+    }
+
+    public void openReportsGui(Player p) {
+        if (!plugin.isAdmin(p)) return;
+        AdminHolder holder = new AdminHolder(AdminMenu.REPORTS, null);
+        Inventory inv = Bukkit.createInventory(holder, 54, Text.cc("&#FFD32A&l📩 ZGŁOSZENIA &8▸ &f/zgloszenia"));
+        holder.setInventory(inv);
+        fillBorder(inv, 54);
+
+        ConfigurationSection sec = cfg.getConfigurationSection("reports.open");
+        int idx = 0;
+        if (sec != null) {
+            for (String key : sec.getKeys(false)) {
+                if (idx >= 28) break;
+                int id;
+                try { id = Integer.parseInt(key); } catch (NumberFormatException ex) { continue; }
+                String target = sec.getString(key + ".target", "Gracz");
+                String reporter = sec.getString(key + ".reporter", "?");
+                String reason = sec.getString(key + ".reason", "Brak");
+                String date = sec.getString(key + ".date", "?");
+                boolean online = Bukkit.getPlayerExact(target) != null;
+
+                int slot = (1 + idx / 7) * 9 + (1 + idx % 7);
+                inv.setItem(slot, item(online ? Material.PLAYER_HEAD : Material.SKELETON_SKULL,
+                        "&c&l#" + id + " &f" + target + (online ? " &a[ONLINE]" : " &7[OFFLINE]"),
+                        "&8» &7Zgłosił: &f" + reporter,
+                        "&8» &7Powód: &#FFD32A" + reason,
+                        "&8» &7Data: &7" + date,
+                        "",
+                        "&a▸ LPM: &fTeleportuj do gracza",
+                        "&e▸ PPM: &fRozpocznij Sprawdzanie",
+                        "&c▸ SHIFT+PPM: &fZamknij zgłoszenie"));
+                holder.getReportSlots().put(slot, id);
+                idx++;
+            }
+        }
+        if (idx == 0) {
+            inv.setItem(22, item(Material.LIME_DYE, "&a&lBrak otwartych zgłoszeń!"));
+        }
+        inv.setItem(45, item(Material.ARROW, "&e&l◀ Panel Admina"));
+        inv.setItem(49, item(Material.RED_STAINED_GLASS_PANE, "&c&lZamknij"));
+        p.openInventory(inv);
     }
 
     public void setChatEnabled(boolean enabled, String byName) {

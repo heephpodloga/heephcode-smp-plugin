@@ -34,6 +34,13 @@ public class PlayerDataManager {
     private final Set<UUID> opNoCooldown = new HashSet<>();
     private final Set<Block> tempWallBlocks = new HashSet<>();
 
+    // Pierwsze wybieranie mocy: nieśmiertelność podczas wyboru + 3s ochrony po wybraniu
+    private final Set<UUID> pickingFirstPower = new HashSet<>();
+    private final Map<UUID, Long> firstPickGraceUntil = new HashMap<>();
+
+    // Status załadowania paczki tekstur TXT v2 (dla custom kwadracików na HUD!)
+    private final Set<UUID> txtPackLoaded = new HashSet<>();
+
     public PlayerDataManager(HeephCodeSmpPlugin plugin) {
         this.plugin = plugin;
         this.file = new File(plugin.getDataFolder(), "players.yml");
@@ -41,9 +48,7 @@ public class PlayerDataManager {
     }
 
     public void reload() {
-        if (!plugin.getDataFolder().exists()) {
-            plugin.getDataFolder().mkdirs();
-        }
+        if (!plugin.getDataFolder().exists()) plugin.getDataFolder().mkdirs();
         if (!file.exists()) {
             try {
                 file.createNewFile();
@@ -89,16 +94,19 @@ public class PlayerDataManager {
         return -1;
     }
 
-    public BindMode getBindMode(UUID uuid) {
-        String saved = config.getString(uuid + ".bind_mode", "");
-        BindMode mode = BindMode.byIdOrNumber(saved);
-        if (mode != null) return mode;
-        BindMode def = BindMode.byIdOrNumber(plugin.getConfig().getString("default-bind-mode", "f_2shift"));
-        return def != null ? def : BindMode.F_DOUBLE_SHIFT;
+    // --- DOWOLNE BINDY NA KAŻDY PRZYCISK (PER-SLOT) ---
+    public BindTrigger getBindTrigger(UUID uuid, int slot) {
+        String saved = config.getString(uuid + ".bind_slot_" + slot, "");
+        BindTrigger parsed = BindTrigger.parse(saved);
+        if (parsed != null) return parsed;
+        String defKey = slot == 2 ? "default-bind-slot2" : "default-bind-slot1";
+        String defVal = plugin.getConfig().getString(defKey, slot == 2 ? "2xshift" : "f");
+        BindTrigger def = BindTrigger.parse(defVal);
+        return def != null ? def : (slot == 2 ? BindTrigger.DOUBLE_SHIFT : BindTrigger.F);
     }
 
-    public void setBindMode(UUID uuid, BindMode mode) {
-        config.set(uuid + ".bind_mode", mode.getId());
+    public void setBindTrigger(UUID uuid, int slot, BindTrigger trigger) {
+        config.set(uuid + ".bind_slot_" + slot, trigger.getId());
         save();
     }
 
@@ -109,6 +117,37 @@ public class PlayerDataManager {
     public void setHudEnabled(UUID uuid, boolean enabled) {
         config.set(uuid + ".hud", enabled);
         save();
+    }
+
+    // --- NIEŚMIERTELNOŚĆ PODCZAS PIERWSZEGO WYBORU MOCY ---
+    public void setPickingFirstPower(UUID uuid, boolean active) {
+        if (active) pickingFirstPower.add(uuid);
+        else pickingFirstPower.remove(uuid);
+    }
+
+    public void grantFirstPickGrace(UUID uuid, long durationMs) {
+        pickingFirstPower.remove(uuid);
+        firstPickGraceUntil.put(uuid, System.currentTimeMillis() + durationMs);
+    }
+
+    public boolean isFirstPickProtected(UUID uuid) {
+        if (pickingFirstPower.contains(uuid)) return true;
+        Long until = firstPickGraceUntil.get(uuid);
+        if (until != null) {
+            if (System.currentTimeMillis() <= until) return true;
+            firstPickGraceUntil.remove(uuid);
+        }
+        return false;
+    }
+
+    // --- STATUS TXT RESOURCE PACK ---
+    public void setTxtPackLoaded(UUID uuid, boolean loaded) {
+        if (loaded) txtPackLoaded.add(uuid);
+        else txtPackLoaded.remove(uuid);
+    }
+
+    public boolean hasTxtPackLoaded(UUID uuid) {
+        return txtPackLoaded.contains(uuid);
     }
 
     // --- PRZEDMIOTY MOCY NA PASKU (/pasek) ---
@@ -122,7 +161,6 @@ public class PlayerDataManager {
         save();
     }
 
-    /** Zwraca 0..8 (slot na pasku gracza). */
     public int getHotbarSlot(UUID uuid, int powerSlot) {
         int defHuman = plugin.getConfig().getInt("hotbar-items.default-slot-" + powerSlot, powerSlot == 1 ? 9 : 8);
         int defIdx = Math.max(0, Math.min(8, defHuman - 1));
@@ -203,17 +241,10 @@ public class PlayerDataManager {
         return until != null && System.currentTimeMillis() <= until;
     }
 
-    public boolean startReflectPass(UUID uuid) {
-        return reflectingNow.add(uuid);
-    }
+    public boolean startReflectPass(UUID uuid) { return reflectingNow.add(uuid); }
+    public void endReflectPass(UUID uuid) { reflectingNow.remove(uuid); }
 
-    public void endReflectPass(UUID uuid) {
-        reflectingNow.remove(uuid);
-    }
-
-    public void markElytraGlide(UUID uuid, long now) {
-        lastElytraGlide.put(uuid, now);
-    }
+    public void markElytraGlide(UUID uuid, long now) { lastElytraGlide.put(uuid, now); }
 
     public boolean wasGlidingRecently(UUID uuid, long now, long graceMs) {
         Long last = lastElytraGlide.get(uuid);
@@ -229,10 +260,7 @@ public class PlayerDataManager {
         Long until = meteorSlamUntil.get(uuid);
         Long launched = meteorLaunchedAt.get(uuid);
         if (until == null || launched == null) return false;
-        if (now > until) {
-            clearMeteorSlam(uuid);
-            return false;
-        }
+        if (now > until) { clearMeteorSlam(uuid); return false; }
         return (now - launched) >= 350L;
     }
 
@@ -253,9 +281,7 @@ public class PlayerDataManager {
 
     public boolean canTriggerInteract(UUID uuid, long now) {
         Long prev = lastInteractTrigger.get(uuid);
-        if (prev != null && (now - prev) < 250L) {
-            return false;
-        }
+        if (prev != null && (now - prev) < 250L) return false;
         lastInteractTrigger.put(uuid, now);
         return true;
     }
@@ -263,13 +289,9 @@ public class PlayerDataManager {
     public void recordLocation(UUID uuid, Location loc) {
         if (loc == null || loc.getWorld() == null) return;
         Deque<Location> hist = locationHistory.computeIfAbsent(uuid, k -> new ArrayDeque<>());
-        if (!hist.isEmpty() && hist.peekLast().getWorld() != loc.getWorld()) {
-            hist.clear();
-        }
+        if (!hist.isEmpty() && hist.peekLast().getWorld() != loc.getWorld()) hist.clear();
         hist.addLast(loc.clone());
-        while (hist.size() > 5) {
-            hist.removeFirst();
-        }
+        while (hist.size() > 5) hist.removeFirst();
     }
 
     public Location getRecallLocation(UUID uuid, Location current) {
@@ -280,9 +302,7 @@ public class PlayerDataManager {
         return oldest.clone();
     }
 
-    public Set<Block> getTempWallBlocks() {
-        return tempWallBlocks;
-    }
+    public Set<Block> getTempWallBlocks() { return tempWallBlocks; }
 
     public void clearTransient(UUID uuid) {
         lastSneakTap.remove(uuid);
@@ -293,5 +313,8 @@ public class PlayerDataManager {
         reflectingNow.remove(uuid);
         lastElytraGlide.remove(uuid);
         locationHistory.remove(uuid);
+        pickingFirstPower.remove(uuid);
+        firstPickGraceUntil.remove(uuid);
+        txtPackLoaded.remove(uuid);
     }
 }

@@ -57,13 +57,19 @@ public class SmpGuiManager {
         public Inventory getInventory() { return inventory; }
     }
 
+    // 28 slotów mocy (4 rzędy po 7)
     private static final int[] POWER_SLOTS = {
             10, 11, 12, 13, 14, 15, 16,
             19, 20, 21, 22, 23, 24, 25,
-            28, 29, 30, 31, 32, 33, 34
+            28, 29, 30, 31, 32, 33, 34,
+            37, 38, 39, 40, 41, 42, 43
     };
 
-    private static final int[] BIND_SLOTS = {10, 11, 12, 14, 16};
+    // 10 slotów przycisków w GUI bindów (45 slotów)
+    private static final int[] BIND_SLOTS = {
+            10, 11, 12, 13, 14, 15, 16,
+            20, 22, 24
+    };
 
     private final HeephCodeSmpPlugin plugin;
     private final Map<UUID, Long> resetAllConfirm = new HashMap<>();
@@ -83,21 +89,22 @@ public class SmpGuiManager {
         PlayerDataManager data = plugin.getData();
         UUID u = p.getUniqueId();
         int unlocked = data.getUnlockedSlots(u);
-        BindMode bind = data.getBindMode(u);
+        BindTrigger bind1 = data.getBindTrigger(u, 1);
+        BindTrigger bind2 = data.getBindTrigger(u, 2);
         boolean canSwitch = plugin.isSwitchAllowed();
 
         if (unlocked >= 2) {
-            inv.setItem(11, buildSlotButton(data.getPower(u, 1), 1, bind, canSwitch));
+            inv.setItem(11, buildSlotButton(data.getPower(u, 1), 1, bind1, canSwitch));
             inv.setItem(13, makeItem(Material.ENCHANTED_BOOK, "&#FFD32A&l✦ Wybór Mocy &8(/wybierz)", true,
-                    "&7Osobny panel z wszystkimi &e21 mocami&7!",
-                    "&e▸ LPM: &fWybierz Moc #1",
-                    "&b▸ PPM: &fWybierz Moc #2"));
-            inv.setItem(15, buildSlotButton(data.getPower(u, 2), 2, bind, canSwitch));
+                    "&7Osobny panel z wszystkimi &e28 mocami&7!",
+                    "&e▸ LPM: &fWybierz Moc #1 (Overworld)",
+                    "&b▸ PPM: &fWybierz Moc #2 (Nether)"));
+            inv.setItem(15, buildSlotButton(data.getPower(u, 2), 2, bind2, canSwitch));
         } else {
             // Tylko 1 slot odblokowany — zero spamu o slocie #2!
-            inv.setItem(12, buildSlotButton(data.getPower(u, 1), 1, bind, canSwitch));
+            inv.setItem(12, buildSlotButton(data.getPower(u, 1), 1, bind1, canSwitch));
             inv.setItem(14, makeItem(Material.ENCHANTED_BOOK, "&#FFD32A&l✦ Wybierz Moc &8(/wybierz)", true,
-                    "&7Osobny panel wyboru z &e21 mocami&7!",
+                    "&7Osobny panel wyboru z &e28 mocami&7!",
                     "&7Kliknij, aby wybrać lub zmienić moc."));
         }
 
@@ -106,18 +113,19 @@ public class SmpGuiManager {
                 "&7Ustaw swoją moc na pasku (slot 1-9)!",
                 "&7Prawy klik = użycie mocy z ikoną TXT."));
 
-        inv.setItem(30, makeItem(bind.getIcon(), "&#7DF9FF&l⌨ Bindy &8(/bind)", false,
-                "&7Układ: &f" + bind.getDisplayName(),
-                "&7Slot #1: &e" + bind.getSlot1Short()
-                        + (unlocked >= 2 ? " &8• &7Slot #2: &e" + bind.getSlot2Short() : "")));
+        inv.setItem(30, makeItem(bind1.getIcon(), "&#7DF9FF&l⌨ Bindy &8(/bind)", false,
+                "&7Overworld (#1): &e" + bind1.getShortLabel(),
+                unlocked >= 2 ? "&7Nether (#2): &e" + bind2.getShortLabel() : "&7Dowolny przycisk pod każdą moc!",
+                "&8Komenda: &f/bind <overworld|nether> <przycisk>"));
 
-        inv.setItem(31, makeItem(Material.PAINTING, "&#FF9FF3&l🎨 TXT Mocy &8(/txt)", false,
-                "&7Pobierz paczkę tekstur 21 mocy!"));
+        inv.setItem(31, makeItem(Material.PAINTING, "&#FF9FF3&l🎨 TXT v2 + HUD &8(/txt)", false,
+                "&7Pobierz paczkę tekstur 28 mocy",
+                "&7z kwadracikami i paskiem cooldownu!"));
 
         boolean hud = data.isHudEnabled(u);
         inv.setItem(32, makeItem(hud ? Material.LIME_CONCRETE : Material.RED_CONCRETE,
                 "&f&lHUD: " + (hud ? "&aON" : "&cOFF"), false,
-                "&7Pokazuje moc i czas odnowienia."));
+                "&7Pokazuje ikonę mocy i czas odnowienia."));
 
         if (plugin.isAdmin(p)) {
             inv.setItem(34, makeItem(Material.COMMAND_BLOCK, "&#FFD32A&l👑 Panel OP & Admin", true,
@@ -125,20 +133,22 @@ public class SmpGuiManager {
                     "&b▸ PPM: &fPełna Administracja (/admin)"));
         } else {
             inv.setItem(34, makeItem(Material.PAPER, "&f&lKomendy", false,
-                    "&e/wybierz &8- &7Wybór mocy",
+                    "&e/wybierz &8- &7Wybór mocy (28 mocy)",
                     "&e/pasek &8- &7Moc na pasku (1-9)",
-                    "&e/bind &8- &7Bindy klawiszowe",
-                    "&e/txt &8- &7Tekstury mocy"));
+                    "&e/bind &8- &7Bindy na każdy przycisk",
+                    "&e/txt &8- &7Tekstury mocy + HUD",
+                    "&e/zglos <gracz> <powód> &8- &7Zgłoś gracza"));
         }
 
         inv.setItem(40, makeItem(Material.RED_STAINED_GLASS_PANE, "&c&lZamknij", false));
         p.openInventory(inv);
     }
 
-    private ItemStack buildSlotButton(PowerType pow, int slot, BindMode bind, boolean canSwitch) {
-        String key = bind.getSlotShort(slot);
+    private ItemStack buildSlotButton(PowerType pow, int slot, BindTrigger bind, boolean canSwitch) {
+        String key = bind.getShortLabel();
+        String slotLabel = slot == 1 ? "Overworld (#1)" : "Nether (#2)";
         if (pow == null) {
-            return makeItem(Material.LIME_DYE, "&a&lTwoja Moc #" + slot + " &8▸ &fWybierz", true,
+            return makeItem(Material.LIME_DYE, "&a&lMoc " + slotLabel + " &8▸ &fWybierz", true,
                     "&7Bind: &e" + key + " &8• &7Komenda: &e/m" + slot,
                     "",
                     "&e▸ Kliknij, aby wybrać moc");
@@ -149,7 +159,7 @@ public class SmpGuiManager {
         lore.add("");
         lore.add("&a▸ LPM: &fUżyj mocy");
         if (canSwitch) lore.add("&e▸ PPM: &fZmień moc");
-        return makePowerIcon(pow, "&7Moc #" + slot + " &8▸ " + pow.getStyledName(), true, lore);
+        return makePowerIcon(pow, "&7" + slotLabel + " &8▸ " + pow.getStyledName(), true, lore);
     }
 
     // ==================== OSOBNY GUI WYBORU MOCY (/wybierz) ====================
@@ -159,9 +169,14 @@ public class SmpGuiManager {
         int unlocked = data.getUnlockedSlots(u);
         int targetSlot = (slot == 2 && unlocked >= 2) ? 2 : 1;
 
+        boolean firstPick = (data.getPower(u, 1) == null);
+        if (firstPick) {
+            data.setPickingFirstPower(u, true);
+        }
+
         String title = unlocked >= 2
-                ? "&#FFD32A&l✦ WYBIERZ MOC &8(#" + targetSlot + ")"
-                : "&#FFD32A&l✦ WYBIERZ SWOJĄ MOC";
+                ? "&#FFD32A&l✦ WYBIERZ MOC &8(" + (targetSlot == 1 ? "Overworld #1" : "Nether #2") + ")"
+                : "&#FFD32A&l✦ WYBIERZ SWOJĄ MOC &8(28)";
         SmpHolder holder = new SmpHolder(MenuType.PICKER, targetSlot, closeOnPick);
         Inventory inv = Bukkit.createInventory(holder, 54, Text.cc(title));
         holder.setInventory(inv);
@@ -182,55 +197,96 @@ public class SmpGuiManager {
             lore.add("&8" + pt.getCategory() + " • Odnowienie: &e" + pt.getCooldownSeconds() + "s");
             lore.add("&7" + pt.getDescription());
             lore.add("");
-            if (in1) lore.add("&a✔ Aktualnie wybrana" + (unlocked >= 2 ? " (#1)" : ""));
-            else if (in2) lore.add("&a✔ Aktualnie wybrana (#2)");
+            if (in1) lore.add("&a✔ Aktualnie wybrana" + (unlocked >= 2 ? " (Overworld #1)" : ""));
+            else if (in2) lore.add("&a✔ Aktualnie wybrana (Nether #2)");
             else lore.add("&e▸ Kliknij, aby wybrać!");
 
             String name = pt.getStyledName() + (equipped ? " &a✔" : "");
             inv.setItem(POWER_SLOTS[i], makePowerIcon(pt, name, equipped, lore));
         }
 
-        // Dolny pasek (minimalistyczny przy pierwszym wejściu, z przełącznikiem gdy 2 sloty!)
-        if (!closeOnPick) {
+        // Dolny pasek
+        if (firstPick) {
+            inv.setItem(45, makeItem(Material.SHIELD, "&#2ED573&l🛡 Jesteś Nieśmiertelny!", true,
+                    "&7Podczas wybierania pierwszej mocy",
+                    "&7nikt ani żaden mob nie może Cię zabić!",
+                    "&8Po wyborze masz jeszcze 3s ochrony."));
+        } else if (!closeOnPick) {
             inv.setItem(45, makeItem(Material.ARROW, "&e&l◀ Menu Główne", false));
         }
+
         if (unlocked >= 2) {
             int other = targetSlot == 1 ? 2 : 1;
-            inv.setItem(49, makeItem(Material.NETHER_STAR, "&#7DF9FF&l⇄ Przełącz na Slot #" + other, false,
-                    "&7Aktualnie wybierasz Moc #" + targetSlot));
+            String otherName = other == 1 ? "Overworld (#1)" : "Nether (#2)";
+            inv.setItem(49, makeItem(Material.NETHER_STAR, "&#7DF9FF&l⇄ Przełącz na " + otherName, false,
+                    "&7Aktualnie wybierasz: &f" + (targetSlot == 1 ? "Overworld (#1)" : "Nether (#2)")));
         } else {
-            inv.setItem(49, makeItem(Material.PAINTING, "&#FF9FF3&l🎨 Pobierz TXT Mocy", false,
-                    "&7Kliknij, aby załadować tekstury 21 mocy!"));
+            inv.setItem(49, makeItem(Material.PAINTING, "&#FF9FF3&l🎨 Pobierz TXT v2", false,
+                    "&7Załaduj tekstury 28 mocy + kwadraciki HUD!"));
         }
         inv.setItem(53, makeItem(Material.RED_STAINED_GLASS_PANE, "&c&lZamknij", false));
 
         p.openInventory(inv);
     }
 
-    // ==================== GUI BINDOW (27 SLOTOW) ====================
+    // ==================== GUI BINDOW PER-SLOT (45 SLOTOW) ====================
     public void openBindsGui(Player p) {
-        SmpHolder holder = new SmpHolder(MenuType.BINDS);
-        Inventory inv = Bukkit.createInventory(holder, 27, Text.cc("&#7DF9FF&l⌨ HEEPHCODE SMP &8▸ &fBindy"));
+        openBindsGui(p, 1);
+    }
+
+    public void openBindsGui(Player p, int editingSlot) {
+        PlayerDataManager data = plugin.getData();
+        UUID u = p.getUniqueId();
+        int unlocked = data.getUnlockedSlots(u);
+        int slotNum = (editingSlot == 2 && unlocked >= 2) ? 2 : 1;
+        int otherSlot = slotNum == 1 ? 2 : 1;
+
+        String slotLabel = slotNum == 1 ? "Overworld (#1)" : "Nether (#2)";
+        SmpHolder holder = new SmpHolder(MenuType.BINDS, slotNum, false);
+        Inventory inv = Bukkit.createInventory(holder, 45,
+                Text.cc("&#7DF9FF&l⌨ BINDY &8▸ &f" + slotLabel));
         holder.setInventory(inv);
 
-        fillBorder(inv, 27);
+        fillBorder(inv, 45);
 
-        BindMode current = plugin.getData().getBindMode(p.getUniqueId());
-        BindMode[] modes = BindMode.values();
-        for (int i = 0; i < modes.length && i < BIND_SLOTS.length; i++) {
-            BindMode m = modes[i];
-            boolean active = (m == current);
+        BindTrigger current = data.getBindTrigger(u, slotNum);
+        BindTrigger other = unlocked >= 2 ? data.getBindTrigger(u, otherSlot) : null;
+        BindTrigger[] triggers = BindTrigger.values();
+
+        for (int i = 0; i < triggers.length && i < BIND_SLOTS.length; i++) {
+            BindTrigger t = triggers[i];
+            boolean active = (t == current);
+            boolean usedByOther = (other != null && t == other
+                    && t != BindTrigger.HOTBAR_ITEM && t != BindTrigger.NONE);
+
             List<String> lore = new ArrayList<>();
-            lore.add("&f" + m.getSummary());
-            lore.add("&7" + m.getNote());
+            lore.add("&7" + t.getDescription());
+            lore.add("&8Komenda: &f/bind " + (slotNum == 1 ? "overworld" : "nether") + " " + t.getId());
             lore.add("");
-            lore.add(active ? "&a✔ AKTYWNY" : "&e▸ Kliknij, aby wybrać");
+            if (active) lore.add("&a✔ AKTYWNY dla " + slotLabel);
+            else if (usedByOther) lore.add("&c✖ Używany przez " + (otherSlot == 1 ? "Overworld (#1)" : "Nether (#2)"));
+            else lore.add("&e▸ Kliknij, aby ustawić");
 
-            String title = (active ? "&a&l" : "&e&l") + "#" + m.getNumber() + " " + m.getDisplayName();
-            inv.setItem(BIND_SLOTS[i], makeItem(m.getIcon(), title, active, lore));
+            String title = (active ? "&a&l" : (usedByOther ? "&c&l" : "&e&l")) + t.getShortLabel();
+            inv.setItem(BIND_SLOTS[i], makeItem(t.getIcon(), title, active, lore));
         }
 
-        inv.setItem(22, makeItem(Material.ARROW, "&e&l◀ Powrót", false));
+        if (unlocked >= 2) {
+            String otherName = otherSlot == 1 ? "Overworld (#1)" : "Nether (#2)";
+            inv.setItem(31, makeItem(Material.NETHER_STAR, "&#7DF9FF&l⇄ Zmień Bind dla: " + otherName, true,
+                    "&7Aktualnie ustawiasz: &f" + slotLabel,
+                    "&7Obecny bind (" + otherName + "): &e" + other.getShortLabel()));
+        } else {
+            inv.setItem(31, makeItem(Material.PAPER, "&#FFD32A&l💡 Komenda /bind", false,
+                    "&7Możesz też bindować komendą:",
+                    "&e/bind overworld f",
+                    "&e/bind overworld shift+ppm",
+                    "&e/bind overworld 2xshift",
+                    "&e/bind overworld q"));
+        }
+
+        inv.setItem(36, makeItem(Material.ARROW, "&e&l◀ Powrót do Menu", false));
+        inv.setItem(44, makeItem(Material.RED_STAINED_GLASS_PANE, "&c&lZamknij", false));
         p.openInventory(inv);
     }
 
@@ -293,7 +349,7 @@ public class SmpGuiManager {
                 "&7Reset, losowanie i odblokowanie Slotu #2"));
 
         inv.setItem(31, makeItem(Material.COMMAND_BLOCK, "&#FFD32A&l⚙ Pełna Administracja &8(/admin)", true,
-                "&7Bany, Mute, Sprawdzanie, Vanish, God, Login"));
+                "&7Bany, Mute, Zgłoszenia, Sprawdzanie, Vanish, God"));
 
         inv.setItem(32, makeItem(Material.BELL, "&#FF4757&l⚠ Panel AntiCheat &8(/ac)", false,
                 "&7Podgląd alertów i stopowanie cheatów"));
@@ -325,8 +381,8 @@ public class SmpGuiManager {
                 sm.setOwningPlayer(target);
                 sm.displayName(Text.cc("&e&l" + target.getName() + " &8(" + unlocked + "/2 sloty)"));
                 sm.lore(List.of(
-                        Text.cc("&7Slot #1: " + (p1 == null ? "&8Brak" : p1.getStyledName())),
-                        Text.cc("&7Slot #2: " + (unlocked < 2 ? "&8Zablokowany" : (p2 == null ? "&8Brak" : p2.getStyledName()))),
+                        Text.cc("&7Overworld (#1): " + (p1 == null ? "&8Brak" : p1.getStyledName())),
+                        Text.cc("&7Nether (#2): " + (unlocked < 2 ? "&8Zablokowany" : (p2 == null ? "&8Brak" : p2.getStyledName()))),
                         Text.cc(""),
                         Text.cc("&a▸ LPM: &fReset cooldownów / Odblokuj Slot #2"),
                         Text.cc("&c▸ PPM: &fReset do punktu startu"),
@@ -368,7 +424,7 @@ public class SmpGuiManager {
                 }
 
                 if (slot == 28) { clickSound(p); plugin.getHotbar().openHotbarGui(p, 1); }
-                else if (slot == 30) { clickSound(p); openBindsGui(p); }
+                else if (slot == 30) { clickSound(p); openBindsGui(p, 1); }
                 else if (slot == 31) { p.closeInventory(); plugin.sendResourcePack(p); }
                 else if (slot == 32) {
                     boolean next = !data.isHudEnabled(u);
@@ -391,7 +447,11 @@ public class SmpGuiManager {
             }
 
             case PICKER -> {
-                if (slot == 45 && !holder.isCloseOnPick()) { clickSound(p); openMainMenu(p); return; }
+                if (slot == 45 && !holder.isCloseOnPick() && data.getPower(u, 1) != null) {
+                    clickSound(p);
+                    openMainMenu(p);
+                    return;
+                }
                 if (slot == 49) {
                     if (unlocked >= 2) {
                         clickSound(p);
@@ -408,6 +468,7 @@ public class SmpGuiManager {
                 if (picked == null) return;
 
                 int targetSlot = holder.getPickerSlot();
+                boolean wasFirstPick = (data.getPower(u, 1) == null);
                 PowerType existing = data.getPower(u, targetSlot);
                 if (existing != null && !plugin.isSwitchAllowed()) {
                     p.sendMessage(Text.cc("&8» &cZmiana mocy jest wyłączona."));
@@ -424,6 +485,9 @@ public class SmpGuiManager {
 
                 data.setPower(u, targetSlot, picked);
                 data.setCooldownEnd(u, targetSlot, 0L);
+                if (wasFirstPick) {
+                    data.grantFirstPickGrace(u, 3000L);
+                }
                 plugin.getHotbar().syncHotbar(p);
 
                 p.closeInventory();
@@ -434,13 +498,32 @@ public class SmpGuiManager {
             }
 
             case BINDS -> {
-                if (slot == 22) { clickSound(p); openMainMenu(p); return; }
-                BindMode picked = bindAtSlot(slot);
+                int editingSlot = holder.getPickerSlot();
+                if (slot == 36) { clickSound(p); openMainMenu(p); return; }
+                if (slot == 44) { p.closeInventory(); return; }
+                if (slot == 31 && unlocked >= 2) {
+                    clickSound(p);
+                    openBindsGui(p, editingSlot == 1 ? 2 : 1);
+                    return;
+                }
+
+                BindTrigger picked = triggerAtSlot(slot);
                 if (picked == null) return;
-                data.setBindMode(u, picked);
+
+                if (unlocked >= 2 && picked != BindTrigger.HOTBAR_ITEM && picked != BindTrigger.NONE) {
+                    int other = editingSlot == 1 ? 2 : 1;
+                    if (data.getBindTrigger(u, other) == picked) {
+                        p.sendMessage(Text.cc("&8» &cTen przycisk jest już przypisany do drugiego slotu!"));
+                        noSound(p);
+                        return;
+                    }
+                }
+
+                data.setBindTrigger(u, editingSlot, picked);
+                String label = editingSlot == 1 ? "Overworld (#1)" : "Nether (#2)";
                 p.playSound(p.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.9f, 1.3f);
-                p.sendMessage(Text.cc("&8» &fBindy: &a" + picked.getDisplayName()));
-                openBindsGui(p);
+                p.sendMessage(Text.cc("&8» &fBind dla &e" + label + "&f: &a" + picked.getShortLabel()));
+                openBindsGui(p, editingSlot);
             }
 
             case OP_PANEL -> {
@@ -537,7 +620,7 @@ public class SmpGuiManager {
                 } else {
                     if (data.getUnlockedSlots(targetId) < 2) {
                         data.setUnlockedSlots(targetId, 2);
-                        p.sendMessage(Text.cc("&8» &aOdblokowano Slot #2 dla &f" + target.getName()));
+                        p.sendMessage(Text.cc("&8» &aOdblokowano Slot #2 (Nether) dla &f" + target.getName()));
                     } else {
                         data.setCooldownEnd(targetId, 1, 0L);
                         data.setCooldownEnd(targetId, 2, 0L);
@@ -578,6 +661,7 @@ public class SmpGuiManager {
         PowerType p1 = pool.get(0);
         data.setPower(target.getUniqueId(), 1, p1);
         data.setCooldownEnd(target.getUniqueId(), 1, 0L);
+        data.setPickingFirstPower(target.getUniqueId(), false);
         if (unlocked >= 2) {
             PowerType p2 = pool.get(1);
             data.setPower(target.getUniqueId(), 2, p2);
@@ -598,10 +682,10 @@ public class SmpGuiManager {
         return null;
     }
 
-    private BindMode bindAtSlot(int slot) {
-        BindMode[] modes = BindMode.values();
-        for (int i = 0; i < BIND_SLOTS.length && i < modes.length; i++) {
-            if (BIND_SLOTS[i] == slot) return modes[i];
+    private BindTrigger triggerAtSlot(int slot) {
+        BindTrigger[] triggers = BindTrigger.values();
+        for (int i = 0; i < BIND_SLOTS.length && i < triggers.length; i++) {
+            if (BIND_SLOTS[i] == slot) return triggers[i];
         }
         return null;
     }
