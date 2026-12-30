@@ -6,7 +6,7 @@
 
     <groupId>pl.heephcode</groupId>
     <artifactId>heephcode-smp</artifactId>
-    <version>6.0.0</version>
+    <version>7.0.0</version>
     <packaging>jar</packaging>
 
     <properties>
@@ -41,6 +41,22 @@
                     <source>${java.version}</source>
                     <target>${java.version}</target>
                     <encoding>UTF-8</encoding>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <version>3.4.2</version>
+                <configuration>
+                    <archive>
+                        <manifestEntries>
+                            <Implementation-Title>HeephCodeSMP</Implementation-Title>
+                            <Implementation-Version>${project.version}</Implementation-Version>
+                            <Implementation-Vendor>HeephCode (Heeph_)</Implementation-Vendor>
+                            <Copyright>Copyright (c) 2026 HeephCode (Heeph_). All Rights Reserved.</Copyright>
+                            <License>Proprietary — Unauthorized copying or redistribution prohibited</License>
+                        </manifestEntries>
+                    </archive>
                 </configuration>
             </plugin>
         </plugins>

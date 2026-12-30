@@ -39,6 +39,8 @@ public class PowerExecutor {
 
     private final HeephCodeSmpPlugin plugin;
     private final NamespacedKey fireballKey;
+    private final java.util.Map<java.util.UUID, Location> activeAnchors = new java.util.HashMap<>();
+    private final java.util.Map<java.util.UUID, Long> anchorExpiresAt = new java.util.HashMap<>();
 
     public PowerExecutor(HeephCodeSmpPlugin plugin) {
         this.plugin = plugin;
@@ -47,6 +49,11 @@ public class PowerExecutor {
 
     public NamespacedKey getFireballKey() {
         return fireballKey;
+    }
+
+    public void clearAnchor(java.util.UUID uuid) {
+        activeAnchors.remove(uuid);
+        anchorExpiresAt.remove(uuid);
     }
 
     public void tryUse(Player player, int slot) {
@@ -72,14 +79,29 @@ public class PowerExecutor {
             }
         }
 
+        boolean placingAnchorStage1 = (power == PowerType.PHANTOM_ANCHOR
+                && (!activeAnchors.containsKey(player.getUniqueId())
+                || anchorExpiresAt.getOrDefault(player.getUniqueId(), 0L) <= now));
+
         if (execute(player, power)) {
             if (plugin.getAntiCheat() != null) {
                 plugin.getAntiCheat().grantGrace(player.getUniqueId(), 5000L);
             }
+            if (plugin.getProgression() != null && !placingAnchorStage1) {
+                plugin.getProgression().onPowerUsed(player);
+            }
             if (!noCd) {
-                data.setCooldownEnd(player.getUniqueId(), slot, now + power.getCooldownMillis());
-                if (plugin.getHotbar() != null) {
-                    plugin.getHotbar().applyVisualCooldown(player, slot, power.getCooldownSeconds());
+                if (placingAnchorStage1) {
+                    // 1. etap Kotwicy Astralnej: tylko 0.5s przerwy, żeby móc cofnąć się w dowolnym momencie przez 15s!
+                    data.setCooldownEnd(player.getUniqueId(), slot, now + 500L);
+                } else {
+                    long cdMs = plugin.getProgression() != null
+                            ? plugin.getProgression().getEffectiveCooldownMillis(player.getUniqueId(), power)
+                            : power.getCooldownMillis();
+                    data.setCooldownEnd(player.getUniqueId(), slot, now + cdMs);
+                    if (plugin.getHotbar() != null) {
+                        plugin.getHotbar().applyVisualCooldown(player, slot, (int) Math.max(1, Math.round(cdMs / 1000.0)));
+                    }
                 }
             }
         }
@@ -472,160 +494,243 @@ public class PowerExecutor {
                     }
                 }, 100L);
             }
-            case BLACK_HOLE -> {
-                Location eye = player.getEyeLocation();
-                Vector dir = eye.getDirection().normalize();
-                RayTraceResult hit = player.getWorld().rayTraceBlocks(eye, dir, 10.0);
-                Location center = (hit != null && hit.getHitPosition() != null)
-                        ? hit.getHitPosition().toLocation(player.getWorld()).subtract(dir.clone().multiply(0.8)).add(0, 1.0, 0)
-                        : eye.clone().add(dir.clone().multiply(7.0));
-                player.getWorld().playSound(center, Sound.ENTITY_ENDERMAN_STARE, 0.8f, 0.6f);
-                for (int pulse = 0; pulse < 6; pulse++) {
+            case MIRROR_DOMAIN -> {
+                Location center = loc.clone();
+                player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 100, 1));
+                player.getWorld().playSound(center, Sound.ENTITY_ILLUSIONER_MIRROR_MOVE, 1.0f, 1.15f);
+                for (Entity e : player.getNearbyEntities(7.0, 4.5, 7.0)) {
+                    if (e instanceof LivingEntity target && !e.equals(player)) {
+                        Location flipped = target.getLocation().clone();
+                        flipped.setYaw((flipped.getYaw() + 180.0f) % 360.0f);
+                        target.teleport(flipped);
+                        target.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 80, 1));
+                        target.addPotionEffect(new PotionEffect(PotionEffectType.GLOWING, 100, 0));
+                        target.damage(2.5, player);
+                        if (target instanceof Player tp) {
+                            tp.sendActionBar(Text.cc("&#81ECEC❖ Wymiar Lustra obrócił Twój wzrok!"));
+                        }
+                    }
+                }
+                for (int pulse = 0; pulse < 5; pulse++) {
                     Bukkit.getScheduler().runTaskLater(plugin, () -> {
                         if (center.getWorld() == null) return;
-                        center.getWorld().spawnParticle(Particle.REVERSE_PORTAL, center, 45, 2.2, 1.4, 2.2, 0.2);
-                        center.getWorld().spawnParticle(Particle.SQUID_INK, center, 18, 0.7, 0.7, 0.7, 0.05);
-                        for (Entity e : center.getWorld().getNearbyEntities(center, 7.0, 5.0, 7.0)) {
-                            if (e instanceof LivingEntity target && !e.equals(player)) {
-                                Vector pull = safeDir(target.getLocation(), center).multiply(0.75);
-                                target.setVelocity(pull.setY(Math.max(0.15, pull.getY())));
-                                target.damage(1.5, player);
-                            }
+                        for (int i = 0; i < 24; i++) {
+                            double ang = (Math.PI * 2.0 / 24.0) * i;
+                            center.getWorld().spawnParticle(Particle.END_ROD,
+                                    center.clone().add(Math.cos(ang) * 7.0, 0.8, Math.sin(ang) * 7.0), 1, 0, 0.3, 0, 0.01);
                         }
-                    }, pulse * 10L);
+                    }, pulse * 20L);
                 }
             }
-            case TORNADO -> {
-                Vector dir = loc.getDirection().setY(0);
-                if (dir.lengthSquared() < 1e-4) dir = new Vector(0, 0, 1);
-                Vector step = dir.normalize().multiply(1.1);
-                Location origin = loc.clone().add(0, 0.3, 0);
-                player.getWorld().playSound(loc, Sound.ENTITY_BREEZE_WIND_BURST, 1.0f, 0.85f);
-                for (int i = 1; i <= 9; i++) {
-                    final int idx = i;
-                    Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                        Location cur = origin.clone().add(step.clone().multiply(idx));
-                        if (cur.getWorld() == null) return;
-                        for (double h = 0.0; h <= 3.2; h += 0.4) {
-                            double rad = 0.5 + h * 0.45;
-                            double ang = (idx * 1.4) + h * 2.0;
-                            cur.getWorld().spawnParticle(Particle.CLOUD,
-                                    cur.clone().add(Math.cos(ang) * rad, h, Math.sin(ang) * rad), 2, 0.1, 0.05, 0.1, 0.02);
-                        }
-                        for (Entity e : cur.getWorld().getNearbyEntities(cur, 2.5, 3.0, 2.5)) {
-                            if (e instanceof LivingEntity target && !e.equals(player)) {
-                                target.setVelocity(new Vector((Math.random() - 0.5) * 0.7, 0.95, (Math.random() - 0.5) * 0.7));
-                                target.damage(4.0, player);
-                            }
-                        }
-                    }, i * 2L);
-                }
-            }
-            case HEAL_AURA -> {
-                healPlayer(player, 6.0);
-                player.setFireTicks(0);
-                player.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 80, 1));
-                player.getWorld().spawnParticle(Particle.HEART, loc.clone().add(0, 1.4, 0), 14, 0.8, 0.6, 0.8, 0.05);
-                player.getWorld().spawnParticle(Particle.END_ROD, loc.clone().add(0, 1.0, 0), 25, 0.8, 0.8, 0.8, 0.06);
-                player.getWorld().playSound(loc, Sound.BLOCK_BEACON_POWER_SELECT, 1.0f, 1.35f);
-            }
-            case STUN -> {
-                player.getWorld().playSound(loc, Sound.BLOCK_BELL_RESONATE, 1.0f, 0.85f);
-                player.getWorld().spawnParticle(Particle.FLASH, loc.clone().add(0, 1.0, 0), 1);
-                player.getWorld().spawnParticle(Particle.ELECTRIC_SPARK, loc.clone().add(0, 1.0, 0), 45, 2.5, 0.8, 2.5, 0.12);
-                for (Entity e : player.getNearbyEntities(6.0, 4.0, 6.0)) {
-                    if (e instanceof LivingEntity target && !e.equals(player)) {
-                        target.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 50, 3));
-                        target.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, 50, 0));
-                        target.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 60, 1));
-                    }
-                }
-            }
-            case METEOR_RAIN -> {
-                Location eye = player.getEyeLocation();
-                Vector dir = eye.getDirection().normalize();
-                RayTraceResult hit = player.getWorld().rayTraceBlocks(eye, dir, 14.0);
-                Location targetArea = (hit != null && hit.getHitPosition() != null)
-                        ? hit.getHitPosition().toLocation(player.getWorld())
-                        : eye.clone().add(dir.clone().multiply(11.0));
-                player.getWorld().playSound(loc, Sound.ENTITY_BLAZE_AMBIENT, 1.0f, 0.7f);
-                for (int i = 0; i < 5; i++) {
-                    final int idx = i;
-                    Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                        if (targetArea.getWorld() == null) return;
-                        double ox = (Math.random() - 0.5) * 5.0;
-                        double oz = (Math.random() - 0.5) * 5.0;
-                        Location impact = targetArea.clone().add(ox, 0.4, oz);
-                        Location sky = impact.clone().add(0, 10.0, 0);
-                        drawParticleLine(sky, impact, Particle.FLAME);
-                        impact.getWorld().spawnParticle(Particle.EXPLOSION, impact, 3, 0.6, 0.4, 0.6, 0.02);
-                        impact.getWorld().playSound(impact, Sound.ENTITY_GENERIC_EXPLODE, 0.7f, 1.2f);
-                        for (Entity e : impact.getWorld().getNearbyEntities(impact, 3.2, 3.2, 3.2)) {
-                            if (e instanceof LivingEntity target && !e.equals(player)) {
-                                target.setFireTicks(Math.max(target.getFireTicks(), 60));
-                                target.damage(4.0, player);
-                            }
-                        }
-                    }, idx * 6L);
-                }
-            }
-            case CLONE_DASH -> {
-                Location decoyLoc = loc.clone();
-                Vector back = loc.getDirection().setY(0).multiply(-1);
-                if (back.lengthSquared() < 1e-4) back = new Vector(0, 0, -1);
-                player.setVelocity(back.normalize().multiply(1.35).setY(0.42));
-                player.setFallDistance(0f);
-                plugin.getData().setFallImmunity(player.getUniqueId(), System.currentTimeMillis() + 3000L);
-                player.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY, 40, 0, false, false));
-                player.getWorld().spawnParticle(Particle.LARGE_SMOKE, decoyLoc.clone().add(0, 1, 0), 30, 0.5, 0.8, 0.5, 0.05);
-                player.getWorld().playSound(decoyLoc, Sound.ENTITY_ILLUSIONER_MIRROR_MOVE, 1.0f, 1.2f);
-
-                org.bukkit.entity.ArmorStand clone = decoyLoc.getWorld().spawn(decoyLoc, org.bukkit.entity.ArmorStand.class, as -> {
-                    as.setArms(true);
-                    as.setBasePlate(false);
-                    as.setInvulnerable(true);
-                    as.setGravity(false);
-                    as.customName(Text.cc("&#74B9FF" + player.getName()));
-                    as.setCustomNameVisible(true);
-                    if (player.getEquipment() != null && as.getEquipment() != null) {
-                        as.getEquipment().setHelmet(player.getEquipment().getHelmet());
-                        as.getEquipment().setChestplate(player.getEquipment().getChestplate());
-                        as.getEquipment().setLeggings(player.getEquipment().getLeggings());
-                        as.getEquipment().setBoots(player.getEquipment().getBoots());
-                    }
-                });
-                Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                    Location boom = clone.getLocation();
-                    if (clone.isValid()) clone.remove();
-                    if (boom.getWorld() == null) return;
-                    boom.getWorld().spawnParticle(Particle.EXPLOSION, boom.clone().add(0, 1, 0), 4, 0.8, 0.8, 0.8, 0.02);
-                    boom.getWorld().playSound(boom, Sound.ENTITY_GENERIC_EXPLODE, 0.8f, 1.3f);
-                    for (Entity e : boom.getWorld().getNearbyEntities(boom, 4.5, 4.0, 4.5)) {
-                        if (e instanceof LivingEntity target && !e.equals(player)) {
-                            target.damage(4.5, player);
-                            target.setVelocity(safeDir(boom, target.getLocation()).multiply(1.0).setY(0.4));
-                        }
-                    }
-                }, 45L);
-            }
-            case BERSERK_LEAP -> {
+            case SOUL_CHAIN -> {
                 Location eye = player.getEyeLocation();
                 Vector dir = eye.getDirection().normalize();
                 RayTraceResult hit = player.getWorld().rayTraceEntities(
-                        eye, dir, 12.0, 1.3, e -> e instanceof LivingEntity && !e.equals(player));
+                        eye, dir, 12.0, 1.2, e -> e instanceof LivingEntity && !e.equals(player));
                 if (hit == null || !(hit.getHitEntity() instanceof LivingEntity target)) {
                     player.sendActionBar(Text.cc(power.getStyledName() + " &8• &cNamierz cel (12m)"));
                     return false;
                 }
-                Location dest = target.getLocation().clone().subtract(dir.clone().setY(0).normalize().multiply(1.1));
-                dest.setYaw(loc.getYaw());
-                dest.setPitch(loc.getPitch());
-                drawParticleLine(loc.clone().add(0, 1, 0), dest.clone().add(0, 1, 0), Particle.CRIT);
-                player.teleport(dest);
-                player.setFallDistance(0f);
-                target.damage(4.0, player);
-                target.addPotionEffect(new PotionEffect(PotionEffectType.WITHER, 60, 0));
-                player.getWorld().playSound(dest, Sound.ENTITY_PLAYER_ATTACK_SWEEP, 1.0f, 0.85f);
+                Location anchor = target.getLocation().clone();
+                player.getWorld().playSound(anchor, Sound.BLOCK_CHAIN_PLACE, 1.2f, 0.75f);
+                if (target instanceof Player tp) {
+                    tp.sendActionBar(Text.cc("&#00E5FF⛓ Zostałeś przypięty Łańcuchem Dusz na 5s!"));
+                }
+                final long[] lastYank = {0L};
+                for (int step = 0; step < 20; step++) {
+                    Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                        if (!target.isValid() || target.isDead()) return;
+                        if (target.getWorld() != anchor.getWorld()) return;
+                        drawParticleLine(anchor.clone().add(0, 0.8, 0), target.getLocation().clone().add(0, 1.0, 0), Particle.SOUL_FIRE_FLAME);
+                        double dist = target.getLocation().distance(anchor);
+                        long now = System.currentTimeMillis();
+                        if (dist > 4.2 && (now - lastYank[0]) >= 900L) {
+                            lastYank[0] = now;
+                            Vector pull = safeDir(target.getLocation(), anchor).multiply(1.35).setY(0.32);
+                            target.setVelocity(pull);
+                            target.damage(3.5, player);
+                            target.getWorld().playSound(target.getLocation(), Sound.BLOCK_CHAIN_BREAK, 1.0f, 1.2f);
+                        }
+                    }, step * 5L);
+                }
+            }
+            case SHADOW_PACT -> {
+                Location eye = player.getEyeLocation();
+                Vector dir = eye.getDirection().normalize();
+                RayTraceResult hit = player.getWorld().rayTraceEntities(
+                        eye, dir, 14.0, 1.2, e -> e instanceof LivingEntity && !e.equals(player));
+                if (hit == null || !(hit.getHitEntity() instanceof LivingEntity target)) {
+                    player.sendActionBar(Text.cc(power.getStyledName() + " &8• &cNamierz wroga (14m)"));
+                    return false;
+                }
+                target.addPotionEffect(new PotionEffect(PotionEffectType.GLOWING, 80, 0));
+                target.addPotionEffect(new PotionEffect(PotionEffectType.DARKNESS, 50, 0));
+                player.getWorld().playSound(target.getLocation(), Sound.ENTITY_ENDERMAN_STARE, 0.9f, 0.8f);
+                player.sendActionBar(Text.cc("&#FF4757☾ Pakt Cienia aktywny — wybuch za 3.5s!"));
+                if (target instanceof Player tp) {
+                    tp.sendActionBar(Text.cc("&#FF4757☾ Oznaczono Cię Paktem Cienia (3.5s)!"));
+                }
+                for (int t = 0; t < 7; t++) {
+                    Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                        if (!target.isValid() || target.isDead()) return;
+                        target.getWorld().spawnParticle(Particle.WITCH, target.getLocation().add(0, 1.1, 0), 14, 0.5, 0.6, 0.5, 0.05);
+                    }, t * 10L);
+                }
+                Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                    if (!player.isOnline() || !target.isValid() || target.isDead()) return;
+                    if (player.getWorld() != target.getWorld()) return;
+                    if (player.getLocation().distanceSquared(target.getLocation()) > 35.0 * 35.0) return;
+
+                    Location tLoc = target.getLocation();
+                    Vector behind = tLoc.getDirection().setY(0);
+                    if (behind.lengthSquared() < 1e-4) behind = new Vector(0, 0, 1);
+                    Location backstab = tLoc.clone().subtract(behind.normalize().multiply(1.4));
+                    backstab.setYaw(tLoc.getYaw());
+                    backstab.setPitch(0f);
+                    if (backstab.getBlock().getType().isSolid() || backstab.clone().add(0, 1, 0).getBlock().getType().isSolid()) {
+                        backstab = tLoc.clone();
+                    }
+                    if (plugin.getAntiCheat() != null) plugin.getAntiCheat().grantGrace(player.getUniqueId(), 4000L);
+                    player.teleport(backstab);
+                    player.setFallDistance(0f);
+                    target.damage(5.0, player);
+                    tLoc.getWorld().spawnParticle(Particle.SWEEP_ATTACK, tLoc.clone().add(0, 1.0, 0), 4, 0.4, 0.3, 0.4, 0.0);
+                    tLoc.getWorld().spawnParticle(Particle.PORTAL, tLoc.clone().add(0, 1.0, 0), 35, 0.7, 0.8, 0.7, 0.2);
+                    tLoc.getWorld().playSound(tLoc, Sound.ENTITY_WITHER_BREAK_BLOCK, 0.8f, 1.5f);
+                }, 70L);
+            }
+            case CHRONO_BUBBLE -> {
+                Location center = loc.clone().add(0, 0.5, 0);
+                player.getWorld().playSound(center, Sound.BLOCK_CONDUIT_ACTIVATE, 1.0f, 1.3f);
+                for (int step = 0; step < 22; step++) {
+                    final int idx = step;
+                    Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                        if (center.getWorld() == null) return;
+                        if (idx % 2 == 0) {
+                            for (int i = 0; i < 20; i++) {
+                                double ang = (Math.PI * 2.0 / 20.0) * i;
+                                center.getWorld().spawnParticle(Particle.ELECTRIC_SPARK,
+                                        center.clone().add(Math.cos(ang) * 6.0, 0.4 + (idx % 3) * 0.6, Math.sin(ang) * 6.0), 1, 0, 0, 0, 0);
+                            }
+                        }
+                        for (Entity e : center.getWorld().getNearbyEntities(center, 6.0, 5.0, 6.0)) {
+                            if (e.equals(player)) continue;
+                            if (e instanceof LivingEntity target) {
+                                target.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 16, 4, false, false));
+                                target.addPotionEffect(new PotionEffect(PotionEffectType.MINING_FATIGUE, 16, 2, false, false));
+                            } else if (e instanceof org.bukkit.entity.Projectile proj) {
+                                // Zamrożenie pocisków w powietrzu (efekt Bullet-Time!)
+                                proj.setVelocity(proj.getVelocity().multiply(0.08));
+                            }
+                        }
+                    }, step * 4L);
+                }
+            }
+            case MAGNET_PULSE -> {
+                Location center = loc.clone().add(0, 1.0, 0);
+                player.getWorld().playSound(center, Sound.BLOCK_LODESTONE_PLACE, 1.2f, 1.4f);
+                player.getWorld().playSound(center, Sound.ENTITY_BREEZE_WIND_BURST, 0.8f, 1.3f);
+                for (int i = 0; i < 28; i++) {
+                    double ang = (Math.PI * 2.0 / 28.0) * i;
+                    center.getWorld().spawnParticle(Particle.ELECTRIC_SPARK,
+                            center.clone().add(Math.cos(ang) * 4.5, 0, Math.sin(ang) * 4.5), 2, 0.2, 0.2, 0.2, 0.05);
+                }
+                for (Entity e : player.getNearbyEntities(8.0, 4.5, 8.0)) {
+                    if (e instanceof LivingEntity target && !e.equals(player)) {
+                        target.damage(3.5, player);
+                        Vector push = safeDir(center, target.getLocation()).multiply(0.75).setY(0.55);
+                        target.setVelocity(push);
+                        if (target instanceof Player tp) {
+                            int cur = tp.getInventory().getHeldItemSlot();
+                            int next = (cur + 2 + (int) (Math.random() * 5)) % 9;
+                            tp.getInventory().setHeldItemSlot(next);
+                            tp.sendActionBar(Text.cc("&#FF5252Ω Impuls Magnetyczny przestawił Twój pasek!"));
+                        }
+                    }
+                }
+            }
+            case PHANTOM_ANCHOR -> {
+                java.util.UUID u = player.getUniqueId();
+                long now = System.currentTimeMillis();
+                Location saved = activeAnchors.get(u);
+                long exp = anchorExpiresAt.getOrDefault(u, 0L);
+
+                if (saved != null && exp > now) {
+                    activeAnchors.remove(u);
+                    anchorExpiresAt.remove(u);
+                    if (saved.getWorld() != player.getWorld()) {
+                        player.sendActionBar(Text.cc("&#FFD32A⚓ Kotwica była w innym świecie — usunięto!"));
+                        return true;
+                    }
+                    drawParticleLine(loc.clone().add(0, 1, 0), saved.clone().add(0, 1, 0), Particle.END_ROD);
+                    if (plugin.getAntiCheat() != null) plugin.getAntiCheat().grantGrace(u, 4000L);
+                    player.teleport(saved);
+                    player.setFallDistance(0f);
+                    healPlayer(player, 3.0);
+                    saved.getWorld().spawnParticle(Particle.EXPLOSION, saved.clone().add(0, 1, 0), 3, 0.7, 0.5, 0.7, 0.02);
+                    saved.getWorld().playSound(saved, Sound.BLOCK_RESPAWN_ANCHOR_DEPLETE, 1.0f, 1.3f);
+                    for (Entity e : player.getNearbyEntities(4.5, 3.5, 4.5)) {
+                        if (e instanceof LivingEntity target && !e.equals(player)) {
+                            target.damage(4.0, player);
+                            target.setVelocity(safeDir(saved, target.getLocation()).multiply(1.1).setY(0.4));
+                        }
+                    }
+                    player.sendActionBar(Text.cc("&#FFD32A⚓ Powrót do Kotwicy Astralnej! (+3 HP)"));
+                } else {
+                    Location anchorPos = loc.clone();
+                    long expireAt = now + 15000L;
+                    activeAnchors.put(u, anchorPos);
+                    anchorExpiresAt.put(u, expireAt);
+                    player.playSound(anchorPos, Sound.BLOCK_RESPAWN_ANCHOR_CHARGE, 1.0f, 1.2f);
+                    player.sendActionBar(Text.cc("&#FFD32A⚓ Kotwica postawiona (15s) — użyj ponownie, aby wrócić!"));
+
+                    // Widoczny tylko dla właściciela marker Kotwicy przez 15s
+                    for (int t = 0; t < 15; t++) {
+                        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                            if (!player.isOnline()) return;
+                            if (!anchorPos.equals(activeAnchors.get(u))) return;
+                            player.spawnParticle(Particle.END_ROD, anchorPos.clone().add(0, 0.8, 0), 6, 0.25, 0.5, 0.25, 0.01);
+                            player.spawnParticle(Particle.PORTAL, anchorPos.clone().add(0, 0.4, 0), 8, 0.3, 0.2, 0.3, 0.05);
+                        }, t * 20L);
+                    }
+                    Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                        if (anchorPos.equals(activeAnchors.get(u))) {
+                            activeAnchors.remove(u);
+                            anchorExpiresAt.remove(u);
+                            if (player.isOnline()) {
+                                player.sendActionBar(Text.cc("&#FFD32A⚓ Kotwica Astralna wygasła."));
+                            }
+                        }
+                    }, 300L);
+                }
+            }
+            case RIFT_WALKER -> {
+                java.util.UUID u = player.getUniqueId();
+                player.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY, 50, 0, false, false));
+                player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 55, 2));
+                plugin.getData().setFallImmunity(u, System.currentTimeMillis() + 4000L);
+                player.getWorld().playSound(loc, Sound.BLOCK_PORTAL_TRAVEL, 0.55f, 1.5f);
+                player.getWorld().spawnParticle(Particle.REVERSE_PORTAL, loc.clone().add(0, 1, 0), 40, 0.6, 0.9, 0.6, 0.15);
+                player.sendActionBar(Text.cc("&#E056FD✦ Faza Pustki (2.5s)!"));
+
+                for (int t = 1; t <= 10; t++) {
+                    Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                        if (!player.isOnline()) return;
+                        player.getWorld().spawnParticle(Particle.DRAGON_BREATH, player.getLocation().add(0, 1.0, 0), 8, 0.35, 0.5, 0.35, 0.02);
+                    }, t * 5L);
+                }
+                Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                    if (!player.isOnline()) return;
+                    Location exit = player.getLocation();
+                    exit.getWorld().spawnParticle(Particle.PORTAL, exit.clone().add(0, 1, 0), 50, 1.5, 1.0, 1.5, 0.25);
+                    exit.getWorld().playSound(exit, Sound.ENTITY_ENDERMAN_TELEPORT, 1.0f, 0.7f);
+                    for (Entity e : player.getNearbyEntities(5.0, 4.0, 5.0)) {
+                        if (e instanceof LivingEntity target && !e.equals(player)) {
+                            target.damage(5.0, player);
+                            target.addPotionEffect(new PotionEffect(PotionEffectType.LEVITATION, 30, 1));
+                        }
+                    }
+                }, 50L);
             }
         }
         return true;

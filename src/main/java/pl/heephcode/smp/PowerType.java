@@ -1,3 +1,7 @@
+/*
+ * Copyright (c) 2026 HeephCode (Heeph_). All Rights Reserved.
+ * Unauthorized copying, redistribution, or rebranding of this plugin is prohibited.
+ */
 package pl.heephcode.smp;
 
 import org.bukkit.Material;
@@ -53,21 +57,21 @@ public enum PowerType {
     EARTH_WALL(7021, "\uE015", "mur", List.of("earth_wall", "bariera"), "Skalna Bariera", "⛰", "Obrona", "&#D2B48C",
             "Stawia tymczasowy mur (5x3) przed Tobą na 5 sekund", 18, Material.DEEPSLATE_BRICKS),
 
-    // ===== RZĄD 4: 7 NOWYCH ELITARNYCH UMIEJĘTNOŚCI (7) =====
-    BLACK_HOLE(7023, "\uE017", "czarnadziura", List.of("blackhole", "dziura"), "Czarna Dziura", "◉", "Kontrola", "&#9B59B6",
-            "Tworzy wir (3s), który wciąga wrogów w 7m i zadaje obrażenia", 26, Material.OBSIDIAN),
-    TORNADO(7024, "\uE018", "tornado", List.of("wicher", "cyklon"), "Tornado", "🌀", "Ofensywa", "&#DFF9FB",
-            "Wypuszcza wirujące tornado (10m) podrzucające wrogów (4 obr.)", 20, Material.BREEZE_ROD),
-    HEAL_AURA(7025, "\uE019", "leczenie", List.of("heal", "swiatlo"), "Krąg Światła", "✚", "Wzmocnienie", "&#FFEAA7",
-            "Leczy +6 HP, daje Regenerację II (4s) i gasi ogień", 24, Material.GOLDEN_APPLE),
-    STUN(7026, "\uE01A", "ogluszenie", List.of("stun", "dzwon"), "Fala Ogłuszenia", "✹", "Kontrola", "&#FDCB6E",
-            "Ogłusza wrogów w promieniu 6m (Slowness IV + Oślepienie, 2.5s)", 22, Material.BELL),
-    METEOR_RAIN(7027, "\uE01B", "deszczognia", List.of("meteory", "rain"), "Deszcz Meteorów", "☄", "Ofensywa", "&#FF7675",
-            "Zrzuca z nieba 5 ognistych meteorów w punkt (14m, bez griefu)", 26, Material.MAGMA_CREAM),
-    CLONE_DASH(7028, "\uE01C", "kopia", List.of("clone", "zmylka"), "Zmyłka Cienia", "◈", "Mobilność", "&#74B9FF",
-            "Odskok + niewidzialność (2s), zostawia wybuchową kopię (4.5 obr.)", 18, Material.ARMOR_STAND),
-    BERSERK_LEAP(7029, "\uE01D", "skok", List.of("leap", "lowca"), "Skok Łowcy", "⚔", "Ofensywa", "&#55EFC4",
-            "Błyskawiczny doskok prosto do wroga (12m) + 4 obr. + Wither", 14, Material.RABBIT_FOOT);
+    // ===== RZĄD 4: 7 AUTORSKICH ORYGINALNYCH MOCY HEEPHCODE (7) =====
+    MIRROR_DOMAIN(7023, "\uE017", "wymiar", List.of("mirror", "iluzja"), "Wymiar Lustra", "❖", "Iluzja", "&#81ECEC",
+            "Kopuła iluzji (7m): obraca wrogów o 180°, spowalnia i podświetla (5s)", 24, Material.PRISMARINE_CRYSTALS),
+    SOUL_CHAIN(7024, "\uE018", "lancuch", List.of("chain", "dusza"), "Łańcuch Dusz", "⛓", "Kontrola", "&#00E5FF",
+            "Przypina wroga na 5s (12m) — ucieczka >4.2m szarpie go z powrotem!", 22, Material.CHAIN),
+    SHADOW_PACT(7025, "\uE019", "pakt", List.of("pact", "plecy"), "Pakt Cienia", "☾", "Zabójca", "&#FF4757",
+            "Oznacza wroga (14m) — po 3.5s wybucha i teleportuje Cię za jego plecy!", 24, Material.WITHER_ROSE),
+    CHRONO_BUBBLE(7026, "\uE01A", "banka", List.of("chrono", "staza"), "Bańka Czasu", "◔", "Czas", "&#FFEAA7",
+            "Sfera stazy (6m, 4.5s): zamraża strzały w locie i skrajnie spowalnia wrogów", 25, Material.HEART_OF_THE_SEA),
+    MAGNET_PULSE(7027, "\uE01B", "magnes", List.of("magnet", "impuls"), "Impuls Magnetyczny", "Ω", "Taktyka", "&#FF5252",
+            "Fala (8m) podrzuca wrogów, zadaje 3.5 obr. i miesza im slot na pasku!", 20, Material.LODESTONE),
+    PHANTOM_ANCHOR(7028, "\uE01C", "kotwica", List.of("anchor", "astral"), "Kotwica Astralna", "⚓", "Astral", "&#FFD32A",
+            "1. użycie stawia Kotwicę (15s) • 2. cofa Cię do niej z falą (+3 HP)!", 22, Material.RESPAWN_ANCHOR),
+    RIFT_WALKER(7029, "\uE01D", "rozpadlina", List.of("rift", "pustka"), "Rozpadlina Pustki", "✦", "Pustka", "&#E056FD",
+            "Faza Pustki na 2.5s (Szybkość III + niewidzialność), wyjście unosi wrogów!", 22, Material.CRYING_OBSIDIAN);
 
     public static final int OP_ULTIMATE_CMD = 7022;
     public static final String HUD_READY = "\uE020";

@@ -1,10 +1,17 @@
 # ==========================================
-# Konfiguracja HeephCodeSMP v6.0.0
+# Konfiguracja HeephCodeSMP v7.0.0
+# Copyright (c) 2026 HeephCode (Heeph_) — All Rights Reserved
 # ==========================================
 
 # Gracze z automatycznym pełnym dostępem do całego pluginu (nawet bez /op)
 owners:
   - "Heeph_"
+
+# --- OCHRONA PRAW AUTORSKICH / SERVER-LOCK ---
+# Wpisz w grze /smpadmin license bind, aby przypisać ten plik .jar TYLKO do tego serwera!
+license:
+  server-lock: false
+  bound-fingerprint: ""
 
 # --- MOCE, SLOTY I BINDY ---
 start-slots: 1
@@ -22,12 +29,19 @@ hotbar-items:
   default-slot-1: 9
   default-slot-2: 8
 
-# --- PACZKA TEKSTUR (TXT v2: 28 MOCY + HUD KWADRACIKI & COOLDOWN) ---
+# --- PACZKA TEKSTUR (TXT v3: 28 ORYGINALNYCH MOCY + HUD KWADRACIKI) ---
 resource-pack:
   auto-send: true
   use-custom-textures: true
   url: "https://raw.githubusercontent.com/heephpodloga/heephcode-smp-plugin/main/HeephCode-SMP-TXT.zip"
-  sha1: "7ee8f371ade62ce0553312a6f19840ef1dc5261f"
+  sha1: "13740cef690a83d637463fd05fc54aa6595cfd4b"
+
+# --- EVENT SERWEROWY: ZRZUT SKARBCA (AIRDROP) ---
+airdrop:
+  enabled: true
+  interval-minutes: 45
+  min-players: 1
+  radius: 600
 
 # --- BLOKADA ELYTRA + MACE ---
 block-elytra-mace: true
